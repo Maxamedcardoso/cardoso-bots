@@ -13,8 +13,8 @@ export function createPlatformRouter(nodeEnv: string): Router {
     const payload: PlatformStatusResponse = {
       brand: 'CARDOSO BOTS',
       tagline: 'Intelligence That Brings Communities Together.',
-      version: '0.1.0',
-      currentPhase: 1,
+      version: '0.2.0',
+      currentPhase: 2,
       environment: nodeEnv,
       apiStatus: 'online',
       totalBotsCataloged: CARDOSO_BOTS.length,

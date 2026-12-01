@@ -103,3 +103,60 @@ export interface SupportInquiryReceipt {
   storageMode: string;
   message: string;
 }
+
+export type UserRole = 'USER' | 'ADMIN';
+
+export type GuildAccessRole = 'OWNER' | 'ADMINISTRATOR' | 'MANAGER';
+
+export interface LinkedDiscordAccount {
+  discordId: string;
+  username: string;
+  globalName: string | null;
+  avatarUrl: string | null;
+  connectedAt: string;
+  lastSyncedAt: string | null;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  discordAccount: LinkedDiscordAccount | null;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface ConnectedGuild {
+  guildId: string;
+  name: string;
+  iconUrl: string | null;
+  owner: boolean;
+  permissionsBitfield: string;
+  hasAdministrator: boolean;
+  hasManageGuild: boolean;
+  accessRole: GuildAccessRole;
+  syncedAt: string;
+}
+
+export interface AuthSessionResponse {
+  authenticated: boolean;
+  user: AuthUser | null;
+  discordOAuthConfigured: boolean;
+  discordRedirectUri: string;
+  sessionExpiresAt: string | null;
+}
+
+export interface ActiveSessionInfo {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  userAgent: string;
+  current: boolean;
+}
+
+export interface ConnectedServersResponse {
+  discordConnected: boolean;
+  guilds: ConnectedGuild[];
+  syncedAt: string | null;
+}

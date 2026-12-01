@@ -1,6 +1,7 @@
-import { Cpu, Globe, Menu, Shield, X } from 'lucide-react';
+import { Cpu, Globe, LogIn, LogOut, Menu, User, X } from 'lucide-react';
 import { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/AuthContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { Locale } from '../i18n/translations';
 
@@ -11,7 +12,9 @@ const LOCALES: { code: Locale; label: string }[] = [
 ];
 
 export function Navbar() {
+  const navigate = useNavigate();
   const { locale, setLocale, t } = useLanguage();
+  const { user, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navItems = [
@@ -28,6 +31,12 @@ export function Navbar() {
         ? 'bg-cyan-400/15 text-cyan-200 ring-1 ring-cyan-400/35'
         : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
     }`;
+
+  const handleSignOut = async () => {
+    setMobileOpen(false);
+    await signOut();
+    navigate('/login');
+  };
 
   return (
     <header className="sticky top-0 z-50 border-b border-slate-800/80 bg-obsidian-950/85 backdrop-blur-xl">
@@ -77,13 +86,33 @@ export function Navbar() {
             ))}
           </div>
 
-          <Link
-            to="/auth"
-            className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-400/10 px-4 py-2 text-sm font-semibold text-cyan-200 transition hover:bg-cyan-400/20"
-          >
-            <Shield className="h-4 w-4" />
-            <span>{t.nav.authPhase2}</span>
-          </Link>
+          {user ? (
+            <div className="flex items-center gap-2">
+              <Link
+                to="/account"
+                className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3.5 py-2 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
+              >
+                <User className="h-4 w-4" />
+                <span className="max-w-[130px] truncate">{user.displayName}</span>
+              </Link>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                aria-label={t.nav.signOut}
+                className="inline-flex items-center justify-center rounded-xl border border-slate-700/80 bg-obsidian-900 p-2 text-slate-300 transition hover:border-rose-400/50 hover:text-rose-200"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <Link
+              to="/login"
+              className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-400/10 px-4 py-2 text-sm font-semibold text-cyan-200 transition hover:bg-cyan-400/20"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>{t.nav.signIn}</span>
+            </Link>
+          )}
         </div>
 
         <button
@@ -111,9 +140,24 @@ export function Navbar() {
                 {item.label}
               </NavLink>
             ))}
-            <NavLink to="/auth" onClick={() => setMobileOpen(false)} className={linkClass}>
-              {t.nav.authPhase2}
-            </NavLink>
+            {user ? (
+              <>
+                <NavLink to="/account" onClick={() => setMobileOpen(false)} className={linkClass}>
+                  {t.nav.account} ({user.displayName})
+                </NavLink>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="rounded-lg px-3 py-2 text-left text-sm font-medium text-rose-300 hover:bg-slate-800/70"
+                >
+                  {t.nav.signOut}
+                </button>
+              </>
+            ) : (
+              <NavLink to="/login" onClick={() => setMobileOpen(false)} className={linkClass}>
+                {t.nav.signIn}
+              </NavLink>
+            )}
           </nav>
 
           <div className="mt-4 flex items-center justify-between border-t border-slate-800 pt-4">

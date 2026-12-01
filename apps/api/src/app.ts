@@ -2,18 +2,27 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import { LiveDiscordOAuthClient, type DiscordOAuthClient } from './auth/discordClient.js';
+import { createAttachSessionMiddleware } from './auth/middleware.js';
+import { FileAuthStore, type AuthStore } from './auth/store.js';
 import { loadConfig, type ApiConfig } from './config.js';
-import { createHealthRouter } from './routes/health.js';
+import { createAuthRouter } from './routes/auth.js';
 import { createBotsRouter } from './routes/bots.js';
+import { createHealthRouter } from './routes/health.js';
 import { createPlatformRouter } from './routes/platform.js';
+import { createServersRouter } from './routes/servers.js';
 import { createSupportRouter } from './routes/support.js';
 
 export interface CreateAppOptions extends Partial<ApiConfig> {
   disableRateLimit?: boolean;
+  authStore?: AuthStore;
+  discordClient?: DiscordOAuthClient;
 }
 
 export function createApp(options: CreateAppOptions = {}): express.Express {
   const config = loadConfig(options);
+  const authStore = options.authStore ?? new FileAuthStore(config.authDataDir);
+  const discordClient = options.discordClient ?? new LiveDiscordOAuthClient();
   const app = express();
 
   app.disable('x-powered-by');
@@ -33,7 +42,8 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
         }
         callback(new Error('CORS policy rejected this origin.'));
       },
-      methods: ['GET', 'POST', 'OPTIONS'],
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     })
   );
 
@@ -51,10 +61,30 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     );
   }
 
+  // Attach verified HttpOnly session & user context cleanly on every request
+  app.use(createAttachSessionMiddleware(authStore));
+
   app.use('/api/health', createHealthRouter());
   app.use('/api/bots', createBotsRouter());
   app.use('/api/platform', createPlatformRouter(config.nodeEnv));
   app.use('/api/support', createSupportRouter(config.supportDataDir, options.disableRateLimit));
+  app.use(
+    '/api/auth',
+    createAuthRouter({
+      config,
+      store: authStore,
+      discordClient,
+      disableRateLimit: options.disableRateLimit,
+    })
+  );
+  app.use(
+    '/api/servers',
+    createServersRouter({
+      config,
+      store: authStore,
+      discordClient,
+    })
+  );
 
   app.use('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found' });

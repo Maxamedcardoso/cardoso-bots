@@ -9,7 +9,9 @@ export interface Translations {
     about: string;
     docs: string;
     contact: string;
-    authPhase2: string;
+    signIn: string;
+    account: string;
+    signOut: string;
   };
   hero: {
     badge: string;
@@ -66,10 +68,12 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       about: 'About',
       docs: 'Docs',
       contact: 'Support',
-      authPhase2: 'Auth (Phase 2)',
+      signIn: 'Sign In',
+      account: 'Account & Servers',
+      signOut: 'Sign Out',
     },
     hero: {
-      badge: 'Phase 1 Foundation Live · Modular Global Discord Ecosystem',
+      badge: 'Phase 2 Auth Live · Modular Global Discord Ecosystem',
       titleLine1: 'Intelligence That Brings',
       titleLine2: 'Communities Together.',
       subtitle:
@@ -129,10 +133,12 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       about: 'Nagu Saabsan',
       docs: 'Dukumenti',
       contact: 'Taageero',
-      authPhase2: 'Galitaan (Phase 2)',
+      signIn: 'Gal / Isdiiwaangeli',
+      account: 'Koontada & Server-rada',
+      signOut: 'Ka Bax',
     },
     hero: {
-      badge: 'Marxaladda 1aad Waa Diyaar · Nidaamka Caalamiga ah ee Discord Bots',
+      badge: 'Marxaladda 2aad (Auth) Waa Diyaar · Nidaamka Caalamiga ah ee Discord Bots',
       titleLine1: 'Garaad Isku Keena',
       titleLine2: 'Bulshooyinka Caalamka.',
       subtitle:
@@ -192,10 +198,12 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       about: 'عن المنصة',
       docs: 'التوثيق',
       contact: 'الدعم',
-      authPhase2: 'الدخول (المرحلة 2)',
+      signIn: 'تسجيل الدخول',
+      account: 'الحساب والخوادم',
+      signOut: 'خروج',
     },
     hero: {
-      badge: 'المرحلة 1 جاهزة · منظومة بوتات ديسكورد عالمية معيارية',
+      badge: 'المرحلة 2 (المصادقة) جاهزة · منظومة بوتات ديسكورد عالمية معيارية',
       titleLine1: 'ذكاء يجمع',
       titleLine2: 'المجتمعات معاً.',
       subtitle:

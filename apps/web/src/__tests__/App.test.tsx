@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 
 function renderAt(route: string) {
@@ -15,7 +15,35 @@ function renderAt(route: string) {
   );
 }
 
-describe('CARDOSO BOTS Phase 1 Web Application', () => {
+describe('CARDOSO BOTS Phase 1 & Phase 2 Web Application', () => {
+  beforeEach(() => {
+    vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/auth/me')) {
+        return new Response(
+          JSON.stringify({
+            authenticated: false,
+            user: null,
+            discordOAuthConfigured: false,
+            discordRedirectUri: 'http://127.0.0.1:4000/api/auth/discord/callback',
+            sessionExpiresAt: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/health')) {
+        return new Response(JSON.stringify({ status: 'ok', phase: 2 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ status: 'fallback' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+  });
+
   it('renders the home page hero and switches language cleanly to Somali and Arabic', async () => {
     const user = userEvent.setup();
     renderAt('/');
@@ -31,7 +59,6 @@ describe('CARDOSO BOTS Phase 1 Web Application', () => {
     expect(document.documentElement.dir).toBe('rtl');
     expect(screen.getByRole('heading', { level: 1, name: /ذكاء يجمع/i })).toBeInTheDocument();
 
-    // Reset back to English
     await user.click(screen.getByRole('button', { name: 'EN' }));
     expect(document.documentElement.dir).toBe('ltr');
   });
@@ -75,22 +102,29 @@ describe('CARDOSO BOTS Phase 1 Web Application', () => {
 
   it('submits a real validated inquiry on the Contact page and displays the API reference ID', async () => {
     const user = userEvent.setup();
-    vi.mocked(globalThis.fetch).mockImplementationOnce(async () => {
-      return new Response(JSON.stringify({ status: 'ok' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    });
-    vi.mocked(globalThis.fetch).mockImplementationOnce(async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/support/inquiries')) {
+        return new Response(
+          JSON.stringify({
+            referenceId: 'CB-20261201-ABC123',
+            receivedAt: '2026-12-01T16:00:00.000Z',
+            topic: 'general',
+            storageMode: 'local-jsonl-phase-1',
+            message: 'Your inquiry has been validated and recorded locally by the CARDOSO BOTS API.',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
       return new Response(
         JSON.stringify({
-          referenceId: 'CB-20261201-ABC123',
-          receivedAt: '2026-12-01T16:00:00.000Z',
-          topic: 'general',
-          storageMode: 'local-jsonl-phase-1',
-          message: 'Your inquiry has been validated and recorded locally by the CARDOSO BOTS API.',
+          authenticated: false,
+          user: null,
+          discordOAuthConfigured: false,
+          discordRedirectUri: 'http://127.0.0.1:4000/api/auth/discord/callback',
+          sessionExpiresAt: null,
         }),
-        { status: 201, headers: { 'Content-Type': 'application/json' } }
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     });
 
@@ -106,6 +140,102 @@ describe('CARDOSO BOTS Phase 1 Web Application', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/CB-20261201-ABC123/)).toBeInTheDocument();
+    });
+  });
+
+  it('registers a real account via /register and displays Connected Discord Servers on /account', async () => {
+    const user = userEvent.setup();
+
+    vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/auth/register')) {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            sessionExpiresAt: '2026-12-08T16:00:00.000Z',
+            user: {
+              id: 'usr_test_1',
+              email: 'owner@cardosobots.org',
+              displayName: 'Somali Community Owner',
+              role: 'USER',
+              discordAccount: null,
+              createdAt: '2026-12-01T16:00:00.000Z',
+              lastLoginAt: '2026-12-01T16:00:00.000Z',
+            },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/servers')) {
+        return new Response(
+          JSON.stringify({
+            discordConnected: true,
+            syncedAt: '2026-12-01T16:00:00.000Z',
+            guilds: [
+              {
+                guildId: 'guild-owner-100',
+                name: 'Somali Tech Hub',
+                iconUrl: null,
+                owner: true,
+                permissionsBitfield: '8',
+                hasAdministrator: true,
+                hasManageGuild: true,
+                accessRole: 'OWNER',
+                syncedAt: '2026-12-01T16:00:00.000Z',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/auth/sessions')) {
+        return new Response(
+          JSON.stringify({
+            sessions: [
+              {
+                id: 'ses_1',
+                createdAt: '2026-12-01T16:00:00.000Z',
+                expiresAt: '2026-12-08T16:00:00.000Z',
+                userAgent: 'Vitest',
+                current: true,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          authenticated: false,
+          user: null,
+          discordOAuthConfigured: true,
+          discordRedirectUri: 'http://127.0.0.1:4000/api/auth/discord/callback',
+          sessionExpiresAt: null,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    renderAt('/register');
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: /Create Your CARDOSO Account/i })
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('link', { name: /Continue with Discord/i })
+    ).toHaveAttribute('href', '/api/auth/discord?redirectTo=/account');
+
+    await user.type(screen.getByLabelText(/Display Name/i), 'Somali Community Owner');
+    await user.type(screen.getByLabelText(/Email Address/i), 'owner@cardosobots.org');
+    await user.type(screen.getByLabelText(/Password/i), 'CardosoPass2026');
+    await user.click(screen.getByRole('button', { name: /Create Secure Account/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { level: 1, name: /Account & Connected Discord Servers/i })
+      ).toBeInTheDocument();
+      expect(screen.getByText('Somali Tech Hub')).toBeInTheDocument();
+      expect(screen.getByText('OWNER')).toBeInTheDocument();
     });
   });
 });

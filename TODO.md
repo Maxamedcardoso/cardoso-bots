@@ -9,15 +9,17 @@
 - [x] Write `README.md`, `ARCHITECTURE.md`, `DEVELOPMENT_STATUS.md`, `TODO.md`, `.env.example`, and `docs/`
 - [x] Run `npm install`, `npm run build`, `npm run typecheck`, `npm test`, and verify live HTTP + UI
 
-## Phase 2 — Authentication (Next)
-- [ ] Configure PostgreSQL or persistent auth store strategy + Prisma user/account schema preparation
-- [ ] Implement Discord OAuth2 authorization & callback flow with CSRF state validation
-- [ ] Implement user registration/login with secure password hashing (Argon2id/bcrypt)
-- [ ] Implement signed HttpOnly session management & logout revocation
-- [ ] Implement connected Discord server listing filtered strictly by Manage Guild / Admin rights
-- [ ] Add auth integration tests and update `DEVELOPMENT_STATUS.md`
+## Phase 2 — Authentication
+- [x] Design swappable `AuthStore` repository interface + atomic `FileAuthStore` (ready for Prisma swap in Phase 3)
+- [x] Implement Discord OAuth2 authorization & callback flow with single-use CSRF state validation and AES-256-GCM token encryption
+- [x] Implement user registration/login with memory-hard `scrypt` password hashing
+- [x] Implement SHA-256 hashed HttpOnly session management, active session listing, and logout / logout-all revocation
+- [x] Implement connected Discord server listing & live sync filtered strictly by Owner / Administrator / Manage Guild permissions
+- [x] Implement RBAC (`requireRole('ADMIN')`) and strict guild tenant isolation middleware (`requireGuildAccess`)
+- [x] Build Login, Register, and protected Account & Connected Servers UI in `@cardoso/web`
+- [x] Add full auth integration & UI tests and update `DEVELOPMENT_STATUS.md`
 
-## Phase 3 — Central Bot Engine
+## Phase 3 — Central Bot Engine (Next)
 - [ ] Set up PostgreSQL + Prisma ORM with full multi-tenant schema & migrations
 - [ ] Create `apps/bot` using `discord.js` with modular bot registry and slash-command loader
 - [ ] Implement per-server bot enable/disable and configuration persistence

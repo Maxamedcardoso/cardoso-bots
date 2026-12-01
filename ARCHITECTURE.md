@@ -103,11 +103,16 @@ Core normalized entities planned for Phase 3:
 
 ---
 
-## 6. Security Baseline (Active From Phase 1)
+## 6. Security Baseline (Active in Phases 1 & 2)
 
 - `helmet` security headers & `x-powered-by` disabled
-- Strict origin allow-list via `cors`
+- Strict origin allow-list via `cors` with `credentials: true`
 - Request body size cap (`64kb`)
-- Global API and stricter support form rate limiting (`express-rate-limit`)
+- Global API and stricter auth/support rate limiting (`express-rate-limit`)
 - Strict `zod` schema validation on all query parameters and request payloads
+- Memory-hard `crypto.scrypt` password hashing + constant-time `timingSafeEqual` verification
+- Opaque `HttpOnly`, `SameSite=Lax` session cookies stored solely as SHA-256 hashes
+- Single-use CSRF `state` tokens for Discord OAuth2 + **AES-256-GCM** encrypted OAuth token storage
+- BigInt Discord permission evaluation (`Owner` / `ADMINISTRATOR` / `MANAGE_GUILD`) and strict cross-tenant `403` isolation
+- Role-based access control middleware (`requireRole('ADMIN')`) guarding privileged routes
 - Zero hardcoded tokens, secrets, or credentials

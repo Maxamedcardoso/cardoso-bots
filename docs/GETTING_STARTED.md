@@ -53,4 +53,24 @@ npm run dev:api
 npm run dev:web
 ```
 
-Open `http://127.0.0.1:5173` in your browser to explore the website, multilingual switcher (`EN / SO / AR`), Bot Marketplace, individual bot pages, documentation, and live API-backed support form.
+Open `http://127.0.0.1:5173` in your browser to explore the website, multilingual switcher (`EN / SO / AR`), Bot Marketplace, individual bot pages, documentation, live API-backed support form, and **Phase 2 Authentication** (`/login`, `/register`, `/account`).
+
+## 5. Enabling Live Discord OAuth2 (Optional Local Setup)
+
+Email & password accounts work immediately out of the box. To also enable **Continue with Discord** and live Discord server syncing:
+
+1. Generate a secure session secret in PowerShell and paste it into `.env` as `SESSION_SECRET`:
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+   ```
+2. Open the free [Discord Developer Portal](https://discord.com/developers/applications) -> create an Application -> **OAuth2** -> add this Redirect URI:
+   ```text
+   http://127.0.0.1:4000/api/auth/discord/callback
+   ```
+3. Copy your **Client ID** and **Client Secret** into `.env`:
+   ```env
+   DISCORD_CLIENT_ID=your_client_id
+   DISCORD_CLIENT_SECRET=your_client_secret
+   DISCORD_REDIRECT_URI=http://127.0.0.1:4000/api/auth/discord/callback
+   ```
+4. Restart `npm run dev` — the **Continue with Discord** button on `/login` and `/account` activates automatically.

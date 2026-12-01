@@ -6,6 +6,6 @@ const app = createApp(config);
 
 app.listen(config.port, '127.0.0.1', () => {
   console.log(
-    `[CARDOSO BOTS API] Phase 1 server listening on http://127.0.0.1:${config.port} (${config.nodeEnv})`
+    `[CARDOSO BOTS API] Phase 2 server listening on http://127.0.0.1:${config.port} (${config.nodeEnv})`
   );
 });

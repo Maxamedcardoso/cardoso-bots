@@ -35,7 +35,8 @@ describe('@cardoso/shared catalog integrity', () => {
   it('defines all 8 development phases and free-first transparency matrix', () => {
     expect(DEVELOPMENT_PHASES).toHaveLength(8);
     expect(DEVELOPMENT_PHASES[0]?.status).toBe('completed');
-    expect(DEVELOPMENT_PHASES[1]?.status).toBe('next');
+    expect(DEVELOPMENT_PHASES[1]?.status).toBe('completed');
+    expect(DEVELOPMENT_PHASES[2]?.status).toBe('next');
     expect(FREE_FIRST_MATRIX.length).toBeGreaterThanOrEqual(5);
   });
 });

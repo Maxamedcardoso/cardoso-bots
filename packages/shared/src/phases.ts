@@ -20,21 +20,21 @@ export const DEVELOPMENT_PHASES: readonly DevelopmentPhase[] = [
     phase: 2,
     title: 'Phase 2 — Authentication',
     somaliTitle: 'Marxaladda 2aad — Xaqiijinta & Discord OAuth2',
-    status: 'next',
+    status: 'completed',
     summary:
-      'Discord OAuth2 login, user accounts, encrypted sessions, connected Discord server discovery, and strict permission verification.',
+      'Discord OAuth2 login, user accounts, scrypt password hashing, HttpOnly encrypted sessions, connected Discord server discovery, and RBAC permission verification.',
     deliverables: [
-      'Discord OAuth2 flow with state validation',
-      'User accounts & secure password hashing',
-      'Connected Discord server listing & Manage Guild checks',
-      'HttpOnly session handling & tenant isolation middleware',
+      'Discord OAuth2 flow with cryptographic single-use CSRF state validation',
+      'User accounts & memory-hard scrypt password hashing',
+      'Connected Discord server listing filtered strictly by Manage Guild / Admin rights',
+      'HttpOnly hashed sessions, AES-256-GCM token encryption & RBAC middleware',
     ],
   },
   {
     phase: 3,
     title: 'Phase 3 — Central Bot Engine',
     somaliTitle: 'Marxaladda 3aad — Mashiinka Dhexe ee Bot-yada',
-    status: 'planned',
+    status: 'next',
     summary:
       'Discord.js modular bot registry, PostgreSQL + Prisma ORM database schema, per-server configuration management, background jobs, and structured logging.',
     deliverables: [

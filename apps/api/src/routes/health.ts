@@ -7,7 +7,7 @@ export function createHealthRouter(): Router {
     res.json({
       status: 'ok',
       service: 'cardoso-bots-api',
-      phase: 1,
+      phase: 2,
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     });

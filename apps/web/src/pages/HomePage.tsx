@@ -72,7 +72,7 @@ export function HomePage() {
               { value: '10', label: t.hero.statBots, accent: 'text-cyan-300' },
               { value: 'SO · EN · AR', label: t.hero.statLanguages, accent: 'text-sky-300' },
               { value: '8GB RAM', label: t.hero.statRam, accent: 'text-indigo-300' },
-              { value: 'Phase 1 / 8', label: t.hero.statPhase, accent: 'text-emerald-300' },
+              { value: 'Phase 2 / 8', label: t.hero.statPhase, accent: 'text-emerald-300' },
             ].map((stat) => (
               <div key={stat.label} className="glass-panel p-5 text-center">
                 <p className={`font-display text-2xl font-bold sm:text-3xl ${stat.accent}`}>

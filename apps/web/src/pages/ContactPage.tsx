@@ -18,8 +18,8 @@ const FAQS = [
     a: 'Somali (Soomaali), English, and Arabic are first-class citizens across the UI, CARDOSO AI, and CARDOSO TRANSLATOR. Phase 4 includes dedicated Somali conversational quality benchmarks before release.',
   },
   {
-    q: 'Why can’t I log in with Discord OAuth2 yet in Phase 1?',
-    a: 'Because we build strictly phase by phase and never ship fake login screens or fake sessions. Real Discord OAuth2, user accounts, and encrypted session handling are the dedicated deliverables of Phase 2.',
+    q: 'How do I activate Discord OAuth2 sign-in locally?',
+    a: 'Create a free Discord Application in the Discord Developer Portal, add http://127.0.0.1:4000/api/auth/discord/callback as a Redirect URI, paste DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET into your local .env file, and restart npm run dev. Email & password accounts work immediately out of the box.',
   },
 ];
 

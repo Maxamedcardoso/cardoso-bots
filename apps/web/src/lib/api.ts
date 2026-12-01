@@ -3,7 +3,11 @@ import {
   DEVELOPMENT_PHASES,
   FREE_FIRST_MATRIX,
   getBotBySlug,
+  type ActiveSessionInfo,
+  type AuthSessionResponse,
+  type AuthUser,
   type BotDefinition,
+  type ConnectedServersResponse,
   type PlatformStatusResponse,
   type SupportInquiryInput,
   type SupportInquiryReceipt,
@@ -28,8 +32,8 @@ function buildFallbackPlatformStatus(): PlatformStatusResponse {
   return {
     brand: 'CARDOSO BOTS',
     tagline: 'Intelligence That Brings Communities Together.',
-    version: '0.1.0',
-    currentPhase: 1,
+    version: '0.2.0',
+    currentPhase: 2,
     environment: 'static-preview',
     apiStatus: 'online',
     totalBotsCataloged: CARDOSO_BOTS.length,
@@ -144,4 +148,159 @@ export async function submitSupportInquiry(
   }
 
   return body as SupportInquiryReceipt;
+}
+
+function extractApiError(
+  body: { error?: string; details?: Record<string, string[]> },
+  fallback: string
+): string {
+  const firstFieldError = body.details
+    ? Object.values(body.details)
+        .flat()
+        .find(Boolean)
+    : undefined;
+  return firstFieldError ?? body.error ?? fallback;
+}
+
+export async function fetchAuthMe(): Promise<AuthSessionResponse> {
+  const response = await fetch('/api/auth/me', {
+    credentials: 'include',
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return (await response.json()) as AuthSessionResponse;
+}
+
+export async function registerAccount(input: {
+  displayName: string;
+  email: string;
+  password: string;
+}): Promise<{ user: AuthUser; sessionExpiresAt: string }> {
+  const response = await fetch('/api/auth/register', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    user?: AuthUser;
+    sessionExpiresAt?: string;
+    error?: string;
+    details?: Record<string, string[]>;
+  };
+
+  if (!response.ok || !body.user) {
+    throw new Error(extractApiError(body, 'Unable to create your account right now.'));
+  }
+
+  return {
+    user: body.user,
+    sessionExpiresAt: body.sessionExpiresAt ?? '',
+  };
+}
+
+export async function loginAccount(input: {
+  email: string;
+  password: string;
+}): Promise<{ user: AuthUser; sessionExpiresAt: string }> {
+  const response = await fetch('/api/auth/login', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    user?: AuthUser;
+    sessionExpiresAt?: string;
+    error?: string;
+    details?: Record<string, string[]>;
+  };
+
+  if (!response.ok || !body.user) {
+    throw new Error(extractApiError(body, 'Unable to sign in right now.'));
+  }
+
+  return {
+    user: body.user,
+    sessionExpiresAt: body.sessionExpiresAt ?? '',
+  };
+}
+
+export async function logoutAccount(): Promise<void> {
+  await fetch('/api/auth/logout', {
+    method: 'POST',
+    credentials: 'include',
+  });
+}
+
+export async function logoutAllSessions(): Promise<void> {
+  const response = await fetch('/api/auth/logout-all', {
+    method: 'POST',
+    credentials: 'include',
+  });
+  if (!response.ok) {
+    throw new Error('Unable to revoke all sessions.');
+  }
+}
+
+export async function fetchActiveSessions(): Promise<ActiveSessionInfo[]> {
+  const response = await fetch('/api/auth/sessions', {
+    credentials: 'include',
+  });
+  if (!response.ok) {
+    throw new Error('Unable to load active sessions.');
+  }
+  const body = (await response.json()) as { sessions: ActiveSessionInfo[] };
+  return body.sessions;
+}
+
+export async function disconnectDiscordAccount(): Promise<AuthUser> {
+  const response = await fetch('/api/auth/discord/disconnect', {
+    method: 'POST',
+    credentials: 'include',
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    user?: AuthUser;
+    error?: string;
+  };
+  if (!response.ok || !body.user) {
+    throw new Error(body.error ?? 'Unable to disconnect Discord account.');
+  }
+  return body.user;
+}
+
+export async function fetchConnectedServers(): Promise<ConnectedServersResponse> {
+  const response = await fetch('/api/servers', {
+    credentials: 'include',
+  });
+  const body = (await response.json().catch(() => ({}))) as Partial<ConnectedServersResponse> & {
+    error?: string;
+  };
+  if (!response.ok) {
+    throw new Error(body.error ?? 'Unable to load connected Discord servers.');
+  }
+  return {
+    discordConnected: Boolean(body.discordConnected),
+    guilds: body.guilds ?? [],
+    syncedAt: body.syncedAt ?? null,
+  };
+}
+
+export async function syncConnectedServers(): Promise<ConnectedServersResponse> {
+  const response = await fetch('/api/servers/sync', {
+    method: 'POST',
+    credentials: 'include',
+  });
+  const body = (await response.json().catch(() => ({}))) as Partial<ConnectedServersResponse> & {
+    error?: string;
+  };
+  if (!response.ok) {
+    throw new Error(body.error ?? 'Unable to sync servers from Discord.');
+  }
+  return {
+    discordConnected: Boolean(body.discordConnected),
+    guilds: body.guilds ?? [],
+    syncedAt: body.syncedAt ?? null,
+  };
 }

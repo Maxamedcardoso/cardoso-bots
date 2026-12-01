@@ -136,22 +136,22 @@ export function BotDetailPage() {
               Honest Build Status
             </p>
             <p className="mt-2 text-sm text-slate-200">
-              Live Discord server installation activates once{' '}
-              <strong className="text-white">Phase 2 (Discord OAuth2)</strong> and{' '}
-              <strong className="text-white">Phase {bot.releasePhase} Runtime</strong> are complete.
+              Authentication & server verification are live in{' '}
+              <strong className="text-emerald-300">Phase 2</strong>. Live Discord bot installation
+              activates in <strong className="text-white">Phase {bot.releasePhase} Runtime</strong>.
             </p>
             <p className="mt-2 text-xs leading-relaxed text-slate-400">
-              We never show fake invite buttons or fake database installations. Explore the real
-              command specs below or prepare your local environment now.
+              We never show fake invite buttons or fake database installations. Link your account
+              and Discord servers now to prepare for Phase 3+.
             </p>
             <div className="mt-4 flex flex-col gap-2.5">
-              <Link to="/docs#getting-started" className="btn-primary w-full py-2.5">
+              <Link to="/login" className="btn-primary w-full py-2.5">
+                <Shield className="h-4 w-4" />
+                <span>Sign In & Connect Servers</span>
+              </Link>
+              <Link to="/docs#getting-started" className="btn-secondary w-full py-2.5">
                 <BookOpen className="h-4 w-4" />
                 <span>Read Setup Guide</span>
-              </Link>
-              <Link to="/auth" className="btn-secondary w-full py-2.5">
-                <Shield className="h-4 w-4" />
-                <span>View Phase 2 Auth Plan</span>
               </Link>
             </div>
           </div>
