@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { CARDOSO_BOTS } from '@cardoso/shared';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -236,6 +237,139 @@ describe('CARDOSO BOTS Phase 1 & Phase 2 Web Application', () => {
       ).toBeInTheDocument();
       expect(screen.getByText('Somali Tech Hub')).toBeInTheDocument();
       expect(screen.getByText('OWNER')).toBeInTheDocument();
+    });
+  });
+
+  it('opens Phase 3 Configure Bots panel and saves a modular bot toggle', async () => {
+    const user = userEvent.setup();
+    const aiBot = CARDOSO_BOTS[0]!;
+
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/auth/me')) {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            discordOAuthConfigured: true,
+            discordRedirectUri: 'http://127.0.0.1:4000/api/auth/discord/callback',
+            sessionExpiresAt: '2026-12-08T16:00:00.000Z',
+            user: {
+              id: 'usr_p3_1',
+              email: 'owner@cardosobots.org',
+              displayName: 'Guild Owner',
+              role: 'USER',
+              discordAccount: {
+                discordId: '123456',
+                username: 'guild_owner',
+                globalName: 'Guild Owner',
+                avatarUrl: null,
+                connectedAt: '2026-12-01T16:00:00.000Z',
+                lastSyncedAt: '2026-12-01T16:00:00.000Z',
+              },
+              createdAt: '2026-12-01T16:00:00.000Z',
+              lastLoginAt: '2026-12-01T16:00:00.000Z',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/servers/guild-owner-100/bots/cardoso-ai') && init?.method === 'PUT') {
+        return new Response(
+          JSON.stringify({
+            guildId: 'guild-owner-100',
+            storageEngine: 'postgresql-prisma',
+            module: {
+              bot: aiBot,
+              enabled: true,
+              config: { personality: 'helpful-global', memoryRetentionDays: 7, fallbackToOllama: true },
+              updatedAt: '2026-12-01T18:00:00.000Z',
+              updatedByUserId: 'usr_p3_1',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/servers/guild-owner-100/bots')) {
+        return new Response(
+          JSON.stringify({
+            guildId: 'guild-owner-100',
+            guildName: 'Somali Tech Hub',
+            botPresent: false,
+            inviteUrl: 'https://discord.com/oauth2/authorize?client_id=1577372228650012722&guild_id=guild-owner-100',
+            storageEngine: 'postgresql-prisma',
+            modules: [
+              {
+                bot: aiBot,
+                enabled: false,
+                config: { personality: 'helpful-global', memoryRetentionDays: 7, fallbackToOllama: true },
+                updatedAt: null,
+                updatedByUserId: null,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/servers')) {
+        return new Response(
+          JSON.stringify({
+            discordConnected: true,
+            syncedAt: '2026-12-01T16:00:00.000Z',
+            guilds: [
+              {
+                guildId: 'guild-owner-100',
+                name: 'Somali Tech Hub',
+                iconUrl: null,
+                owner: true,
+                permissionsBitfield: '8',
+                hasAdministrator: true,
+                hasManageGuild: true,
+                accessRole: 'OWNER',
+                syncedAt: '2026-12-01T16:00:00.000Z',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/auth/sessions')) {
+        return new Response(JSON.stringify({ sessions: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/platform/engine')) {
+        return new Response(
+          JSON.stringify({
+            phase: 3,
+            storageEngine: 'postgresql-prisma',
+            databaseUrlConfigured: true,
+            discordBotTokenConfigured: false,
+            discordClientIdConfigured: true,
+            registeredModulesCount: 10,
+            jobs: [],
+            timestamp: '2026-12-01T18:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ status: 'ok', phase: 3 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    renderAt('/account');
+
+    const configButton = await screen.findByRole('button', { name: /Configure Bots/i });
+    await user.click(configButton);
+
+    expect(await screen.findByRole('link', { name: /Invite Bot to Server/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: /Toggle CARDOSO AI/i }));
+    await user.click(screen.getByRole('button', { name: /Save Settings/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/CARDOSO AI saved \(ENABLED\)/i)).toBeInTheDocument();
     });
   });
 });

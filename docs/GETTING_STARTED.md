@@ -74,3 +74,35 @@ Email & password accounts work immediately out of the box. To also enable **Cont
    DISCORD_REDIRECT_URI=http://127.0.0.1:4000/api/auth/discord/callback
    ```
 4. Restart `npm run dev` — the **Continue with Discord** button on `/login` and `/account` activates automatically.
+
+## 6. Starting PostgreSQL + Prisma & the Discord.js Central Bot Engine (Phase 3)
+
+### Option A — Activate Local PostgreSQL (256MB RAM Docker Container)
+Make sure Docker Desktop is running, then run in PowerShell:
+
+```powershell
+npm run db:up
+npm run db:push
+```
+
+Restart `npm run dev` — the API and Bot Engine automatically switch from `local-file-fallback` to **`postgresql-prisma`**. To stop PostgreSQL and free RAM later:
+
+```powershell
+npm run db:down
+```
+
+### Option B — Bring the Discord.js Bot Online (`apps/bot`)
+1. Open [Discord Developer Portal](https://discord.com/developers/applications) -> select your CARDOSO BOTS app -> **Bot** -> click **Reset Token** and copy your Bot Token.
+2. Add it to your local `.env` file (never commit `.env`):
+   ```env
+   DISCORD_BOT_TOKEN=your_discord_bot_token
+   ```
+3. Deploy the slash commands (`/cardoso ping`, `/cardoso status`, `/cardoso modules`, `/cardoso toggle`):
+   ```powershell
+   npm run bot:deploy
+   ```
+4. Start the Central Bot Engine independently (or run `npm run dev:all` for API + Web + Bot together):
+   ```powershell
+   npm run dev:bot
+   ```
+5. Open `http://127.0.0.1:5173/account` -> click **Configure Bots** on any connected server -> click **Invite Bot to Server**!

@@ -1,0 +1,313 @@
+// =============================================================================
+// CARDOSO BOTS — PostgreSQL Database Schema (Prisma ORM)
+// Covers all 12 core platform entities across Phases 2–8 with tenant isolation.
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum GuildAccessRole {
+  OWNER
+  ADMINISTRATOR
+  MANAGER
+}
+
+enum TicketStatus {
+  OPEN
+  CLAIMED
+  RESOLVED
+  CLOSED
+}
+
+enum ModerationActionType {
+  WARN
+  TIMEOUT
+  KICK
+  BAN
+  ANTI_SPAM
+  ANTI_RAID
+  ANTI_PHISHING
+}
+
+// 1. Users & Admin Roles
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  displayName  String
+  passwordHash String?
+  role         UserRole @default(USER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  lastLoginAt  DateTime?
+
+  sessions         Session[]
+  discordAccount   DiscordAccount?
+  serverAccesses   UserServerAccess[]
+  adminAssignments AdminRoleAssignment[]
+  oauthStates      OAuthState[]
+}
+
+model AdminRoleAssignment {
+  id          String   @id @default(cuid())
+  userId      String
+  scope       String   // e.g. SUPER_ADMIN, SECURITY_AUDITOR, AI_OPERATOR
+  grantedBy   String?
+  grantedAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, scope])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  userAgent String
+  ipAddress String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model OAuthState {
+  stateHash  String   @id
+  userId     String?
+  redirectTo String
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+// 2. Linked Discord Accounts (tokens stored encrypted via AES-256-GCM)
+model DiscordAccount {
+  id              String    @id @default(cuid())
+  userId          String    @unique
+  discordId       String    @unique
+  username        String
+  globalName      String?
+  avatarUrl       String?
+  accessTokenEnc  String
+  refreshTokenEnc String?
+  tokenExpiresAt  DateTime
+  connectedAt     DateTime  @default(now())
+  lastSyncedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// 3. Connected Discord Servers (Tenant root)
+model Server {
+  guildId     String    @id
+  name        String
+  iconUrl     String?
+  botPresent  Boolean   @default(false)
+  memberCount Int?
+  locale      String    @default("en")
+  joinedAt    DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  userAccesses      UserServerAccess[]
+  botInstallations  BotInstallation[]
+  botConfigurations BotConfiguration[]
+  conversations     ConversationSession[]
+  usageRecords      UsageRecord[]
+  moderationLogs    ModerationLog[]
+  tickets           SupportTicket[]
+  analytics         AnalyticsSnapshot[]
+}
+
+model UserServerAccess {
+  id                  String          @id @default(cuid())
+  userId              String
+  guildId             String
+  owner               Boolean         @default(false)
+  permissionsBitfield String
+  hasAdministrator    Boolean         @default(false)
+  hasManageGuild      Boolean         @default(false)
+  accessRole          GuildAccessRole
+  syncedAt            DateTime        @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  server Server @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
+
+  @@unique([userId, guildId])
+  @@index([guildId])
+}
+
+// 4. Modular Bot Installations & Configurations
+model BotInstallation {
+  id              String   @id @default(cuid())
+  guildId         String
+  botId           String   // Canonical slug e.g. cardoso-ai, cardoso-moderator
+  enabled         Boolean  @default(false)
+  installedAt     DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  updatedByUserId String?
+
+  server Server @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
+
+  @@unique([guildId, botId])
+  @@index([botId])
+}
+
+model BotConfiguration {
+  id              String   @id @default(cuid())
+  guildId         String
+  botId           String
+  settings        Json     @default("{}")
+  version         Int      @default(1)
+  updatedAt       DateTime @updatedAt
+  updatedByUserId String?
+
+  server Server @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
+
+  @@unique([guildId, botId])
+}
+
+// 5. Central AI Providers & Opt-in Conversation Sessions
+model AiProviderConfig {
+  id          String   @id @default(cuid())
+  name        String   @unique // e.g. groq-free, ollama-local
+  kind        String   // online-free-tier | local-ollama
+  model       String
+  baseUrl     String?
+  isPrimary   Boolean  @default(false)
+  isFallback  Boolean  @default(false)
+  enabled     Boolean  @default(true)
+  rateLimitPm Int      @default(20)
+  updatedAt   DateTime @updatedAt
+}
+
+model ConversationSession {
+  id                 String    @id @default(cuid())
+  guildId            String
+  channelId          String
+  discordUserId      String
+  language           String    @default("auto")
+  personality        String    @default("helpful-global")
+  optInMemory        Boolean   @default(false)
+  messages           Json      @default("[]")
+  retentionExpiresAt DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  server Server @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
+
+  @@index([guildId, discordUserId])
+  @@index([retentionExpiresAt])
+}
+
+// 6. Usage Records, Moderation Logs, Tickets, & Analytics
+model UsageRecord {
+  id            String   @id @default(cuid())
+  guildId       String
+  botId         String
+  commandName   String
+  providerName  String?
+  inputTokens   Int      @default(0)
+  outputTokens  Int      @default(0)
+  latencyMs     Int      @default(0)
+  status        String   @default("ok")
+  createdAt     DateTime @default(now())
+
+  server Server @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
+
+  @@index([guildId, createdAt])
+  @@index([botId, createdAt])
+}
+
+model ModerationLog {
+  id              String               @id @default(cuid())
+  guildId         String
+  action          ModerationActionType
+  targetDiscordId String
+  actorDiscordId  String
+  reason          String?
+  metadata        Json                 @default("{}")
+  createdAt       DateTime             @default(now())
+
+  server Server @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
+
+  @@index([guildId, createdAt])
+  @@index([guildId, targetDiscordId])
+}
+
+model SupportTicket {
+  id                 String       @id @default(cuid())
+  guildId            String
+  channelId          String
+  creatorDiscordId   String
+  assigneeDiscordId  String?
+  department         String       @default("General")
+  status             TicketStatus @default(OPEN)
+  feedbackRating     Int?
+  feedbackComment    String?
+  transcript         Json?
+  createdAt          DateTime     @default(now())
+  closedAt           DateTime?
+
+  server Server @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
+
+  @@index([guildId, status])
+}
+
+model AnalyticsSnapshot {
+  id                String   @id @default(cuid())
+  guildId           String
+  bucketDate        DateTime
+  memberCount       Int      @default(0)
+  joinsCount        Int      @default(0)
+  leavesCount       Int      @default(0)
+  commandsExecuted  Int      @default(0)
+  moderationActions Int      @default(0)
+  ticketsOpened     Int      @default(0)
+  createdAt         DateTime @default(now())
+
+  server Server @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
+
+  @@unique([guildId, bucketDate])
+}
+
+// 7. Background Job Audit & Public Support Inquiries
+model JobRunLog {
+  id         String   @id @default(cuid())
+  jobName    String
+  status     String   // ok | error
+  durationMs Int
+  details    Json?
+  errorText  String?
+  ranAt      DateTime @default(now())
+
+  @@index([jobName, ranAt])
+}
+
+model SupportInquiry {
+  id          String   @id @default(cuid())
+  referenceId String   @unique
+  name        String
+  email       String
+  topic       String
+  serverSize  String
+  message     String
+  receivedAt  DateTime @default(now())
+}

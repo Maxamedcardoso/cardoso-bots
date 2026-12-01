@@ -2,8 +2,17 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import {
+  BackgroundJobScheduler,
+  createLogger,
+  FileBotConfigStore,
+  PrismaBotConfigStore,
+  type BotConfigStore,
+  type StructuredLogger,
+} from '@cardoso/database';
 import { LiveDiscordOAuthClient, type DiscordOAuthClient } from './auth/discordClient.js';
 import { createAttachSessionMiddleware } from './auth/middleware.js';
+import { PrismaAuthStore } from './auth/prismaAuthStore.js';
 import { FileAuthStore, type AuthStore } from './auth/store.js';
 import { loadConfig, type ApiConfig } from './config.js';
 import { createAuthRouter } from './routes/auth.js';
@@ -16,13 +25,55 @@ import { createSupportRouter } from './routes/support.js';
 export interface CreateAppOptions extends Partial<ApiConfig> {
   disableRateLimit?: boolean;
   authStore?: AuthStore;
+  botConfigStore?: BotConfigStore;
   discordClient?: DiscordOAuthClient;
+  logger?: StructuredLogger;
+  jobScheduler?: BackgroundJobScheduler;
+  startBackgroundJobs?: boolean;
 }
 
 export function createApp(options: CreateAppOptions = {}): express.Express {
   const config = loadConfig(options);
+  const logger =
+    options.logger ??
+    createLogger('cardoso-bots-api', {
+      minLevel: config.nodeEnv === 'test' ? 'error' : config.logLevel,
+    });
   const authStore = options.authStore ?? new FileAuthStore(config.authDataDir);
+  const botConfigStore = options.botConfigStore ?? new FileBotConfigStore(config.botDataDir);
   const discordClient = options.discordClient ?? new LiveDiscordOAuthClient();
+  const jobScheduler = options.jobScheduler ?? new BackgroundJobScheduler(logger);
+
+  if (jobScheduler.getStatuses().length === 0) {
+    jobScheduler.register({
+      name: 'session-and-state-cleanup',
+      description: 'Prunes expired auth sessions and single-use OAuth CSRF states',
+      intervalMs: 10 * 60 * 1000,
+      handler: async () => {
+        if (authStore instanceof PrismaAuthStore) {
+          const stats = await authStore.pruneExpiredRecords();
+          logger.debug('Pruned expired PostgreSQL auth records', stats);
+        }
+      },
+    });
+
+    jobScheduler.register({
+      name: 'engine-health-heartbeat',
+      description: 'Records periodic API & storage engine health metrics',
+      intervalMs: 5 * 60 * 1000,
+      handler: async () => {
+        logger.debug('Engine heartbeat verified', {
+          storageEngine: botConfigStore.engine,
+          uptimeSeconds: Math.round(process.uptime()),
+        });
+      },
+    });
+  }
+
+  if (options.startBackgroundJobs) {
+    jobScheduler.startAll(true);
+  }
+
   const app = express();
 
   app.disable('x-powered-by');
@@ -64,10 +115,23 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   // Attach verified HttpOnly session & user context cleanly on every request
   app.use(createAttachSessionMiddleware(authStore));
 
-  app.use('/api/health', createHealthRouter());
+  const prismaBotStore =
+    botConfigStore instanceof PrismaBotConfigStore ? botConfigStore : null;
+
+  app.use('/api/health', createHealthRouter(botConfigStore.engine));
   app.use('/api/bots', createBotsRouter());
-  app.use('/api/platform', createPlatformRouter(config.nodeEnv));
-  app.use('/api/support', createSupportRouter(config.supportDataDir, options.disableRateLimit));
+  app.use(
+    '/api/platform',
+    createPlatformRouter({
+      config,
+      storageEngine: botConfigStore.engine,
+      jobScheduler,
+    })
+  );
+  app.use(
+    '/api/support',
+    createSupportRouter(config.supportDataDir, options.disableRateLimit, prismaBotStore)
+  );
   app.use(
     '/api/auth',
     createAuthRouter({
@@ -82,6 +146,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     createServersRouter({
       config,
       store: authStore,
+      botConfigStore,
       discordClient,
     })
   );
@@ -92,6 +157,9 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
 
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.message.includes('CORS') ? 403 : 500;
+    if (status >= 500) {
+      logger.error('Unhandled API request error', { error: err });
+    }
     res.status(status).json({
       error: status === 403 ? err.message : 'Internal server error',
     });

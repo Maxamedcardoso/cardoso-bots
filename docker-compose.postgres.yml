@@ -1,0 +1,26 @@
+# Lightweight PostgreSQL 16 service tuned for an 8GB RAM Windows development laptop.
+# Start: npm run db:up
+# Stop:  npm run db:down
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cardoso-bots-postgres
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      POSTGRES_USER: cardoso
+      POSTGRES_PASSWORD: cardoso_dev_password
+      POSTGRES_DB: cardoso_bots
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - cardoso_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cardoso -d cardoso_bots"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  cardoso_pg_data:

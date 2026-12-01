@@ -23,12 +23,12 @@ describe('CARDOSO BOTS Phase 1 API', () => {
     await fs.rm(tempDataDir, { recursive: true, force: true });
   });
 
-  it('GET /api/health returns healthy Phase 2 status', async () => {
+  it('GET /api/health returns healthy Phase 3 status', async () => {
     const response = await request(app).get('/api/health');
     expect(response.status).toBe(200);
     expect(response.body.status).toBe('ok');
     expect(response.body.service).toBe('cardoso-bots-api');
-    expect(response.body.phase).toBe(2);
+    expect(response.body.phase).toBe(3);
   });
 
   it('GET /api/bots returns all 10 bots and supports category & search filters', async () => {
@@ -60,7 +60,7 @@ describe('CARDOSO BOTS Phase 1 API', () => {
     const res = await request(app).get('/api/platform/status');
     expect(res.status).toBe(200);
     expect(res.body.brand).toBe('CARDOSO BOTS');
-    expect(res.body.currentPhase).toBe(2);
+    expect(res.body.currentPhase).toBe(3);
     expect(res.body.phases).toHaveLength(8);
     expect(res.body.freeFirstMatrix.length).toBeGreaterThanOrEqual(5);
   });

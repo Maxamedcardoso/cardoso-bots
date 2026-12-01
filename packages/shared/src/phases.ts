@@ -34,21 +34,21 @@ export const DEVELOPMENT_PHASES: readonly DevelopmentPhase[] = [
     phase: 3,
     title: 'Phase 3 — Central Bot Engine',
     somaliTitle: 'Marxaladda 3aad — Mashiinka Dhexe ee Bot-yada',
-    status: 'next',
+    status: 'completed',
     summary:
-      'Discord.js modular bot registry, PostgreSQL + Prisma ORM database schema, per-server configuration management, background jobs, and structured logging.',
+      'Discord.js modular bot registry, PostgreSQL + Prisma ORM database schema, per-server configuration management, background jobs, and structured redacting logging.',
     deliverables: [
-      'PostgreSQL schema & Prisma migrations',
-      'Modular Discord.js slash-command & event loader',
-      'Per-server bot toggle & configuration persistence',
-      'Structured logging & job scheduler foundation',
+      'PostgreSQL schema & Prisma ORM package (@cardoso/database) + lightweight Docker Compose',
+      'Modular Discord.js slash-command & event engine (@cardoso/bot) registering all 10 bots',
+      'Tenant-isolated per-server bot toggle & configuration management API + UI',
+      'Secret-redacting structured logger & background job scheduler',
     ],
   },
   {
     phase: 4,
     title: 'Phase 4 — Core Bots & Free-First AI Engine',
     somaliTitle: 'Marxaladda 4aad — Bot-yada Muhiimka ah & Mashiinka AI',
-    status: 'planned',
+    status: 'next',
     summary:
       'Shared AI Engine (free-tier online + local Ollama fallback) powering CARDOSO AI, Moderator, Welcome, Tickets, Translator, Gaming, and Automation.',
     deliverables: [

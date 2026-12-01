@@ -1,5 +1,10 @@
 import { Router } from 'express';
-import type { ConnectedServersResponse } from '@cardoso/shared';
+import {
+  buildDiscordBotInviteUrl,
+  type BotConfigStore,
+} from '@cardoso/database';
+import type { ConnectedServersResponse, GuildBotConfigsResponse } from '@cardoso/shared';
+import { z } from 'zod';
 import { decryptSecret, encryptSecret } from '../auth/crypto.js';
 import type { DiscordOAuthClient } from '../auth/discordClient.js';
 import {
@@ -11,13 +16,26 @@ import { filterManageableGuilds } from '../auth/permissions.js';
 import type { AuthStore } from '../auth/store.js';
 import { isDiscordOAuthConfigured, type ApiConfig } from '../config.js';
 
+const updateBotConfigSchema = z.object({
+  enabled: z.boolean(),
+  config: z
+    .record(z.union([z.string().max(200), z.number().finite(), z.boolean()]))
+    .optional(),
+});
+
 export interface ServersRouterDeps {
   config: ApiConfig;
   store: AuthStore;
+  botConfigStore: BotConfigStore;
   discordClient: DiscordOAuthClient;
 }
 
-export function createServersRouter({ config, store, discordClient }: ServersRouterDeps): Router {
+export function createServersRouter({
+  config,
+  store,
+  botConfigStore,
+  discordClient,
+}: ServersRouterDeps): Router {
   const router = Router();
   const requireGuildAccess = createRequireGuildAccessMiddleware(store);
 
@@ -108,12 +126,93 @@ export function createServersRouter({ config, store, discordClient }: ServersRou
     }
   });
 
-  // Tenant-isolated single guild lookup (only allowed if user holds verified management rights)
+  // Tenant-isolated single guild lookup
   router.get('/:guildId', requireAuth, requireGuildAccess, (req: AuthenticatedRequest, res) => {
     res.json({
       guild: req.authorizedGuild,
     });
   });
+
+  // Phase 3: List all 10 modular CARDOSO bots + live saved configuration for a verified guild
+  router.get(
+    '/:guildId/bots',
+    requireAuth,
+    requireGuildAccess,
+    async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const guild = req.authorizedGuild!;
+        const [modules, presence] = await Promise.all([
+          botConfigStore.listGuildModules(guild.guildId),
+          botConfigStore.getServerPresence(guild.guildId),
+        ]);
+
+        const payload: GuildBotConfigsResponse = {
+          guildId: guild.guildId,
+          guildName: guild.name,
+          botPresent: Boolean(presence?.botPresent),
+          inviteUrl: buildDiscordBotInviteUrl(config.discordClientId, guild.guildId),
+          storageEngine: botConfigStore.engine,
+          modules,
+        };
+
+        res.json(payload);
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  // Phase 3: Enable/disable a modular bot and persist validated configuration settings
+  router.put(
+    '/:guildId/bots/:botId',
+    requireAuth,
+    requireGuildAccess,
+    async (req: AuthenticatedRequest, res, next) => {
+      const parsed = updateBotConfigSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid bot configuration payload',
+          details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+
+      const rawBotId = req.params.botId;
+      const botId = typeof rawBotId === 'string' ? rawBotId.trim().toLowerCase() : '';
+      const guild = req.authorizedGuild!;
+
+      try {
+        const updated = await botConfigStore.upsertGuildModule({
+          guildId: guild.guildId,
+          guildName: guild.name,
+          botId,
+          enabled: parsed.data.enabled,
+          config: parsed.data.config,
+          updatedByUserId: req.authUser!.id,
+        });
+
+        res.json({
+          guildId: guild.guildId,
+          storageEngine: botConfigStore.engine,
+          module: updated,
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('Unknown bot module')) {
+          res.status(404).json({ error: error.message });
+          return;
+        }
+        if (error instanceof Error && error.message.startsWith('Unknown configuration option')) {
+          res.status(400).json({ error: error.message });
+          return;
+        }
+        if (error instanceof Error && error.message.startsWith('Configuration option')) {
+          res.status(400).json({ error: error.message });
+          return;
+        }
+        next(error);
+      }
+    }
+  );
 
   return router;
 }

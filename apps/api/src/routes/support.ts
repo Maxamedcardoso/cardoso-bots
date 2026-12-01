@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
+import type { PrismaBotConfigStore } from '@cardoso/database';
 import { z } from 'zod';
 import { saveSupportInquiry } from '../storage/inquiryStore.js';
 
@@ -15,7 +16,11 @@ const supportInquirySchema = z.object({
     .max(2000),
 });
 
-export function createSupportRouter(supportDataDir: string, disableRateLimit = false): Router {
+export function createSupportRouter(
+  supportDataDir: string,
+  disableRateLimit = false,
+  prismaStore?: PrismaBotConfigStore | null
+): Router {
   const router = Router();
 
   if (!disableRateLimit) {
@@ -26,7 +31,8 @@ export function createSupportRouter(supportDataDir: string, disableRateLimit = f
         standardHeaders: 'draft-7',
         legacyHeaders: false,
         message: {
-          error: 'Too many support inquiries from this IP. Please wait 15 minutes before trying again.',
+          error:
+            'Too many support inquiries from this IP. Please wait 15 minutes before trying again.',
         },
       })
     );
@@ -43,7 +49,9 @@ export function createSupportRouter(supportDataDir: string, disableRateLimit = f
     }
 
     try {
-      const receipt = await saveSupportInquiry(supportDataDir, parsed.data);
+      const receipt = prismaStore
+        ? await prismaStore.saveSupportInquiry(parsed.data)
+        : await saveSupportInquiry(supportDataDir, parsed.data);
       res.status(201).json(receipt);
     } catch (error) {
       next(error);

@@ -19,14 +19,15 @@
 - [x] Build Login, Register, and protected Account & Connected Servers UI in `@cardoso/web`
 - [x] Add full auth integration & UI tests and update `DEVELOPMENT_STATUS.md`
 
-## Phase 3 — Central Bot Engine (Next)
-- [ ] Set up PostgreSQL + Prisma ORM with full multi-tenant schema & migrations
-- [ ] Create `apps/bot` using `discord.js` with modular bot registry and slash-command loader
-- [ ] Implement per-server bot enable/disable and configuration persistence
-- [ ] Implement structured logging and background job scheduler
-- [ ] Migrate Phase 1 support inquiries storage from JSONL to PostgreSQL
+## Phase 3 — Central Bot Engine
+- [x] Set up PostgreSQL + Prisma ORM with full 16-table multi-tenant schema & lightweight Docker Compose (`256m` RAM limit)
+- [x] Create `@cardoso/database` with `PrismaBotConfigStore`, `FileBotConfigStore`, secret-redacting structured logger, and `BackgroundJobScheduler`
+- [x] Wire `PrismaAuthStore` & PostgreSQL support inquiry persistence into `@cardoso/api` with transparent fallback when PostgreSQL is stopped
+- [x] Create `apps/bot` (`@cardoso/bot`) using `discord.js` v14 with `ModularBotRegistry` for all 10 bots, `/cardoso` core commands, and REST slash-command deployer
+- [x] Implement tenant-isolated per-server bot enable/disable & config API (`/api/servers/:guildId/bots`) + live UI panel (`Configure Bots` & `Invite Bot to Server`)
+- [x] Run `prisma validate`, `prisma generate`, 5-workspace build/typecheck, 28/28 tests, and update `DEVELOPMENT_STATUS.md`
 
-## Phase 4 — Core Bots & Free-First Central AI Engine
+## Phase 4 — Core Bots & Free-First Central AI Engine (Next)
 - [ ] Build provider-based Central AI Engine (free-tier online adapter + local Ollama fallback)
 - [ ] Test Somali, English, and Arabic conversational quality & prompt-injection guardrails
 - [ ] Implement CARDOSO AI & CARDOSO TRANSLATOR modules

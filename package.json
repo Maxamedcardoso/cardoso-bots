@@ -1,8 +1,8 @@
 {
   "name": "cardoso-bots",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "CARDOSO BOTS — Global Modular AI & Discord Bot Ecosystem (Phase 1 Foundation)",
+  "description": "CARDOSO BOTS — Global Modular AI & Discord Bot Ecosystem (Phase 3 Central Bot Engine)",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -13,11 +13,19 @@
   },
   "scripts": {
     "dev": "concurrently -n API,WEB -c cyan,magenta \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:all": "concurrently -n API,WEB,BOT -c cyan,magenta,green \"npm run dev:api\" \"npm run dev:web\" \"npm run dev:bot\"",
     "dev:api": "npm --workspace=@cardoso/api run dev",
     "dev:web": "npm --workspace=@cardoso/web run dev",
-    "build": "npm --workspace=@cardoso/shared run build && npm --workspace=@cardoso/api run build && npm --workspace=@cardoso/web run build",
-    "typecheck": "npm --workspace=@cardoso/shared run typecheck && npm --workspace=@cardoso/api run typecheck && npm --workspace=@cardoso/web run typecheck",
-    "test": "npm --workspace=@cardoso/shared run test && npm --workspace=@cardoso/api run test && npm --workspace=@cardoso/web run test"
+    "dev:bot": "npm --workspace=@cardoso/bot run dev",
+    "bot:deploy": "npm --workspace=@cardoso/bot run deploy:commands",
+    "db:up": "docker compose -f docker-compose.postgres.yml up -d",
+    "db:down": "docker compose -f docker-compose.postgres.yml down",
+    "db:validate": "prisma validate --schema=./packages/database/prisma/schema.prisma",
+    "db:generate": "prisma generate --schema=./packages/database/prisma/schema.prisma",
+    "db:push": "prisma db push --schema=./packages/database/prisma/schema.prisma",
+    "build": "npm --workspace=@cardoso/shared run build && npm --workspace=@cardoso/database run build && npm --workspace=@cardoso/api run build && npm --workspace=@cardoso/bot run build && npm --workspace=@cardoso/web run build",
+    "typecheck": "npm --workspace=@cardoso/shared run typecheck && npm --workspace=@cardoso/database run typecheck && npm --workspace=@cardoso/api run typecheck && npm --workspace=@cardoso/bot run typecheck && npm --workspace=@cardoso/web run typecheck",
+    "test": "npm --workspace=@cardoso/shared run test && npm --workspace=@cardoso/database run test && npm --workspace=@cardoso/api run test && npm --workspace=@cardoso/bot run test && npm --workspace=@cardoso/web run test"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

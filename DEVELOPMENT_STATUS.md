@@ -1,8 +1,8 @@
 # CARDOSO BOTS — Development Status
 
 **Last Updated:** 2026-12-01  
-**Current Phase:** Phase 2 — Authentication  
-**Overall Progress:** 2 / 8 Phases Complete
+**Current Phase:** Phase 3 — Central Bot Engine  
+**Overall Progress:** 3 / 8 Phases Complete
 
 ---
 
@@ -10,10 +10,10 @@
 
 | Phase | Name | Status | Verification Notes |
 |---|---|---|---|
-| **Phase 1** | Foundation (Monorepo, Git, Website, Marketplace, Docs, Base API) | **Completed & Verified** | Verified build, typecheck, 13/13 tests, and live API smoke test |
-| **Phase 2** | Authentication (Discord OAuth2, User Accounts, Sessions, Permissions) | **Completed & Verified** | Verified build, typecheck, 18/18 tests (incl. Discord OAuth2, RBAC, tenant isolation), and live HTTP auth smoke test |
-| **Phase 3** | Central Bot Engine (Discord.js, PostgreSQL, Prisma, Modular Registry) | **Next (Awaiting Approval)** | Do not start until Phase 2 is reviewed & approved |
-| **Phase 4** | Core Bots & Free-First Central AI Engine | Planned | — |
+| **Phase 1** | Foundation (Monorepo, Git, Website, Marketplace, Docs, Base API) | **Completed & Verified** | Verified build, typecheck, tests, and live API smoke test |
+| **Phase 2** | Authentication (Discord OAuth2, User Accounts, Sessions, Permissions) | **Completed & Verified** | Verified scrypt, HttpOnly sessions, Discord OAuth2 CSRF + AES-256-GCM, RBAC, and tenant isolation |
+| **Phase 3** | Central Bot Engine (Discord.js, PostgreSQL, Prisma, Modular Registry) | **Completed & Verified** | Verified `prisma validate`, `prisma generate`, 5-workspace build & typecheck, 28/28 tests, and live API/Bot smoke tests |
+| **Phase 4** | Core Bots & Free-First Central AI Engine | **Next (Awaiting Approval)** | Do not start until Phase 3 is reviewed & approved |
 | **Phase 5** | Voice AI Pipeline & Authorized Music | Planned | — |
 | **Phase 6** | Customer Dashboard & Analytics | Planned | — |
 | **Phase 7** | Admin Dashboard & RBAC Monitoring | Planned | — |
@@ -21,39 +21,41 @@
 
 ---
 
-## Phase 2 Deliverables Completed
+## Phase 3 Deliverables Completed
 
-1. **Secure User Accounts & Password Hashing (`apps/api/src/auth/password.ts`)**
-   - `POST /api/auth/register` & `POST /api/auth/login` with strict Zod validation and rate limiting.
-   - Memory-hard `crypto.scrypt` (`N=16384, r=8, p=1`) with random 16-byte salt and constant-time `crypto.timingSafeEqual` verification.
-   - Uniform `401` login responses to prevent account enumeration.
-2. **Secure Session Management & RBAC (`apps/api/src/auth/crypto.ts`, `middleware.ts`)**
-   - `HttpOnly`, `SameSite=Lax` (`Secure` in production) opaque session cookies (`cardoso_session`).
-   - Session tokens are stored ONLY as SHA-256 hashes (raw cookie tokens are never persisted).
-   - `GET /api/auth/me`, `GET /api/auth/sessions`, `POST /api/auth/logout`, `POST /api/auth/logout-all`.
-   - `requireAuth`, `requireRole('ADMIN')`, and `requireGuildAccess` middleware active and tested (`GET /api/auth/admin-check` returns `403` for regular `USER` accounts).
-3. **Real Discord OAuth2 & Encrypted Token Storage (`apps/api/src/auth/discordClient.ts`, `routes/auth.ts`)**
-   - `GET /api/auth/discord` generates a single-use cryptographic CSRF `state` token (10-minute TTL) and redirects to `https://discord.com/oauth2/authorize` (honestly returns `503` with setup guidance when credentials are unset in `.env`).
-   - `GET /api/auth/discord/callback` validates and consumes single-use `state`, exchanges `code` for tokens, fetches Discord user + guilds, encrypts Discord access/refresh tokens at rest with **AES-256-GCM**, and links/creates the account cleanly.
-   - `POST /api/auth/discord/disconnect` removes the Discord link and clears cached guild records.
-4. **Connected Discord Servers & Strict Tenant Isolation (`apps/api/src/auth/permissions.ts`, `routes/servers.ts`)**
-   - BigInt 64-bit Discord permission evaluation (`Owner`, `ADMINISTRATOR` `0x8`, `MANAGE_GUILD` `0x20`). Ordinary read-only member servers are excluded.
-   - `GET /api/servers`, `POST /api/servers/sync` (with automatic token refresh), and `GET /api/servers/:guildId` enforcing strict per-user tenant isolation (`403` cross-tenant denial verified).
-5. **Atomic Swappable AuthStore (`apps/api/src/auth/store.ts`)**
-   - `FileAuthStore` implements the `AuthStore` repository interface with serialized atomic file writes so Phase 3 can drop in `PrismaAuthStore` (PostgreSQL) without rewriting auth routes or security logic.
-6. **Frontend Auth & Connected Servers Experience (`apps/web`)**
-   - `AuthContext` wired to live `/api/auth/me` with `credentials: 'include'`.
-   - `/login` & `/register` pages with real Sign In, Create Account, and real Discord OAuth2 button / transparent `.env` setup guide.
-   - Protected `/account` page showing profile details, active session controls (`Sign Out`, `Revoke All Sessions`), Discord link/sync/disconnect controls, and Connected Discord Servers list.
-   - Responsive `Navbar` showing real Sign In or signed-in user badge & Sign Out button in EN / SO / AR.
+1. **PostgreSQL Database & Prisma ORM (`packages/database`, `docker-compose.postgres.yml`)**
+   - Full normalized 16-table PostgreSQL schema in `packages/database/prisma/schema.prisma` (`User`, `AdminRoleAssignment`, `Session`, `OAuthState`, `DiscordAccount`, `Server`, `UserServerAccess`, `BotInstallation`, `BotConfiguration`, `AiProviderConfig`, `ConversationSession`, `UsageRecord`, `ModerationLog`, `SupportTicket`, `AnalyticsSnapshot`, `JobRunLog`, `SupportInquiry`).
+   - Lightweight 256MB RAM `postgres:16-alpine` Docker Compose file (`docker-compose.postgres.yml`) tailored for 8GB RAM Windows laptops (`npm run db:up`, `npm run db:push`, `npm run db:down`).
+   - Production `PrismaAuthStore` & `PrismaBotConfigStore` activate automatically whenever PostgreSQL is reachable via `DATABASE_URL`; transparently reports `local-file-fallback` when PostgreSQL is stopped locally.
+2. **Discord.js v14 Modular Central Bot Engine (`apps/bot`)**
+   - Independent startable workspace (`npm run dev:bot`) using minimal least-privilege intents (`GatewayIntentBits.Guilds`).
+   - `ModularBotRegistry` registers all **10 canonical CARDOSO bots**, builds Discord REST v10 slash commands, enforces per-server `enabled` module gating, and enforces `Manage Server` / `Administrator` checks on `/cardoso toggle`.
+   - Core engine slash commands (`/cardoso ping`, `/cardoso status`, `/cardoso modules`, `/cardoso toggle`) + official Discord REST command deployment script (`npm run bot:deploy`).
+   - Graceful startup guard if `DISCORD_BOT_TOKEN` is not yet configured in `.env`.
+3. **Tenant-Isolated Configuration Management API (`apps/api`)**
+   - `GET /api/servers/:guildId/bots` — Lists all 10 bots with per-server `enabled` state, validated settings, `botPresent` flag, `storageEngine`, and official Discord Bot Invite URL.
+   - `PUT /api/servers/:guildId/bots/:botId` — Strictly validates settings against each bot's declared config schema and persists with tenant isolation (`requireAuth` + `requireGuildAccess`).
+   - `GET /api/platform/engine` — Exposes real Phase 3 storage engine, registered module count, token readiness, and live background job telemetry.
+4. **Structured Redacting Logger & Background Job Scheduler (`packages/database`)**
+   - `createLogger` automatically redacts tokens, passwords, secrets, API keys, cookies, and Bearer headers across nested context objects.
+   - `BackgroundJobScheduler` runs overlap-protected periodic tasks (`session-and-state-cleanup`, `engine-health-heartbeat`, `bot-gateway-heartbeat`) with error isolation and live status reporting.
+5. **Server Bot Configuration & Invite UI (`apps/web`)**
+   - Connected servers on `/account` now feature real **Configure Bots** controls opening `ServerBotConfigPanel` with live **Invite Bot to Server** link, ON/OFF toggles, editable config fields, and live save persistence.
 
 ---
 
-## Phase 2 Verification Evidence (2026-12-01)
+## Phase 3 Verification Evidence (2026-12-01)
 
-- `npm run build` — **Passed** (`@cardoso/shared`, `@cardoso/api`, `@cardoso/web` built cleanly; web bundle `92.84 kB` gzip)
-- `npm run typecheck` — **Passed** (`0` TypeScript errors across all 3 workspaces)
-- `@cardoso/shared` tests (`vitest run`) — **3 / 3 Passed**
-- `@cardoso/api` integration tests (`vitest run` + `supertest`) — **9 / 9 Passed** (`app.test.ts` 5/5 + `auth.test.ts` 4/4 verifying scrypt, HttpOnly sessions, RBAC, Discord OAuth2 CSRF state, AES-256-GCM token encryption at rest, BigInt permissions, and cross-tenant isolation)
-- `@cardoso/web` UI tests (`vitest run` + React Testing Library) — **6 / 6 Passed**
-- Isolated Live HTTP Auth Smoke Test (`node apps/api/dist/index.js` on port `4099`) — **Passed** (`REG=True`, `USER=smoke@cardoso.dev`, `ROLE=USER`, `SERVERS_OK=True`, `AFTER_LOGOUT=False`)
+- `npm run db:validate` — **Passed** (`packages/database/prisma/schema.prisma is valid`)
+- `npm run db:generate` — **Passed** (`Generated Prisma Client v5.22.0 in 1.06s`)
+- `npm run build` — **Passed** (all 5 workspaces: `shared`, `database`, `api`, `bot`, `web` bundle `94.92 kB` gzip)
+- `npm run typecheck` — **Passed** (`0` TypeScript errors across all 5 workspaces)
+- Automated Test Suites — **28 / 28 Passed**:
+  - `@cardoso/shared` (`vitest run`) — **3 / 3 Passed**
+  - `@cardoso/database` (`vitest run`) — **3 / 3 Passed**
+  - `@cardoso/api` (`vitest run` + `supertest`) — **11 / 11 Passed**
+  - `@cardoso/bot` (`vitest run`) — **4 / 4 Passed**
+  - `@cardoso/web` (`vitest run` + React Testing Library) — **7 / 7 Passed**
+- Live Startup & HTTP Smoke Tests — **Passed**:
+  - `node apps/bot/dist/index.js` — clean structured JSON warning when `DISCORD_BOT_TOKEN` unset (exit 0)
+  - `node apps/api/dist/index.js` (isolated port `4099`) — `HEALTH=ok PHASE=3 ENGINE=local-file-fallback MODULES=10 JOBS=2`

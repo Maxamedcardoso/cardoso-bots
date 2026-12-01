@@ -1,25 +1,34 @@
 import {
+  Activity,
   AlertCircle,
   CheckCircle2,
+  Database,
   KeyRound,
   LogOut,
   RefreshCw,
   Server,
   Shield,
   ShieldAlert,
+  Sliders,
   Trash2,
   Unlink,
   UserCheck,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import type { ActiveSessionInfo, ConnectedGuild } from '@cardoso/shared';
+import type {
+  ActiveSessionInfo,
+  ConnectedGuild,
+  PlatformEngineStatusResponse,
+} from '@cardoso/shared';
 import { useAuth } from '../auth/AuthContext';
 import { CodeBlock } from '../components/CodeBlock';
+import { ServerBotConfigPanel } from '../components/ServerBotConfigPanel';
 import {
   disconnectDiscordAccount,
   fetchActiveSessions,
   fetchConnectedServers,
+  fetchPlatformEngineStatus,
   logoutAllSessions,
   syncConnectedServers,
 } from '../lib/api';
@@ -41,6 +50,8 @@ export function AccountPage() {
   const [discordConnected, setDiscordConnected] = useState(false);
   const [syncedAt, setSyncedAt] = useState<string | null>(null);
   const [sessions, setSessions] = useState<ActiveSessionInfo[]>([]);
+  const [engineStatus, setEngineStatus] = useState<PlatformEngineStatusResponse | null>(null);
+  const [selectedGuildId, setSelectedGuildId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(
     searchParams.get('discord') === 'connected'
@@ -55,14 +66,16 @@ export function AccountPage() {
 
   const loadAccountData = useCallback(async () => {
     try {
-      const [serverData, sessionData] = await Promise.all([
+      const [serverData, sessionData, engine] = await Promise.all([
         fetchConnectedServers(),
         fetchActiveSessions(),
+        fetchPlatformEngineStatus(),
       ]);
       setGuilds(serverData.guilds);
       setDiscordConnected(serverData.discordConnected);
       setSyncedAt(serverData.syncedAt);
       setSessions(sessionData);
+      setEngineStatus(engine);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load account details.');
     }
@@ -407,9 +420,14 @@ export function AccountPage() {
                     <span className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
                       {guild.accessRole}
                     </span>
-                    <span className="text-[11px] text-slate-400">
-                      Bot installation activates in Phase 3
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedGuildId(guild.guildId)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-2.5 py-1 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-400/20"
+                    >
+                      <Sliders className="h-3.5 w-3.5" />
+                      <span>Configure Bots</span>
+                    </button>
                   </div>
                 </div>
               ))}
@@ -417,13 +435,30 @@ export function AccountPage() {
           )}
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-obsidian-950/75 p-4 text-xs text-slate-300">
-            <span>Ready to review the 10 modular bots before Phase 3 Central Bot Engine?</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 font-mono text-cyan-300">
+                <Database className="h-3.5 w-3.5" />
+                {engineStatus?.storageEngine ?? 'local-file-fallback'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-emerald-300">
+                <Activity className="h-3.5 w-3.5" />
+                {engineStatus?.registeredModulesCount ?? 10} Modules ·{' '}
+                {engineStatus?.jobs?.length ?? 0} Background Jobs
+              </span>
+            </div>
             <Link to="/marketplace" className="font-semibold text-cyan-300 hover:text-cyan-200">
               Open Bot Marketplace -&gt;
             </Link>
           </div>
         </section>
       </div>
+
+      {selectedGuildId && (
+        <ServerBotConfigPanel
+          guildId={selectedGuildId}
+          onClose={() => setSelectedGuildId(null)}
+        />
+      )}
     </div>
   );
 }

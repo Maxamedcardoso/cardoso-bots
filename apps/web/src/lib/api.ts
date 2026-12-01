@@ -8,9 +8,13 @@ import {
   type AuthUser,
   type BotDefinition,
   type ConnectedServersResponse,
+  type GuildBotConfigsResponse,
+  type PlatformEngineStatusResponse,
   type PlatformStatusResponse,
+  type ServerBotModuleState,
   type SupportInquiryInput,
   type SupportInquiryReceipt,
+  type UpdateBotConfigInput,
 } from '@cardoso/shared';
 
 export interface BotsApiResult {
@@ -32,8 +36,8 @@ function buildFallbackPlatformStatus(): PlatformStatusResponse {
   return {
     brand: 'CARDOSO BOTS',
     tagline: 'Intelligence That Brings Communities Together.',
-    version: '0.2.0',
-    currentPhase: 2,
+    version: '0.3.0',
+    currentPhase: 3,
     environment: 'static-preview',
     apiStatus: 'online',
     totalBotsCataloged: CARDOSO_BOTS.length,
@@ -303,4 +307,58 @@ export async function syncConnectedServers(): Promise<ConnectedServersResponse> 
     guilds: body.guilds ?? [],
     syncedAt: body.syncedAt ?? null,
   };
+}
+
+export async function fetchPlatformEngineStatus(): Promise<PlatformEngineStatusResponse | null> {
+  try {
+    const response = await fetch('/api/platform/engine', {
+      credentials: 'include',
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as Partial<PlatformEngineStatusResponse>;
+    if (typeof data.storageEngine !== 'string' || !Array.isArray(data.jobs)) {
+      return null;
+    }
+    return data as PlatformEngineStatusResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchGuildBotConfigs(guildId: string): Promise<GuildBotConfigsResponse> {
+  const response = await fetch(`/api/servers/${encodeURIComponent(guildId)}/bots`, {
+    credentials: 'include',
+  });
+  const body = (await response.json().catch(() => ({}))) as Partial<GuildBotConfigsResponse> & {
+    error?: string;
+  };
+  if (!response.ok || !body.modules) {
+    throw new Error(body.error ?? 'Unable to load server bot modules.');
+  }
+  return body as GuildBotConfigsResponse;
+}
+
+export async function updateGuildBotConfig(
+  guildId: string,
+  botId: string,
+  input: UpdateBotConfigInput
+): Promise<ServerBotModuleState> {
+  const response = await fetch(
+    `/api/servers/${encodeURIComponent(guildId)}/bots/${encodeURIComponent(botId)}`,
+    {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }
+  );
+  const body = (await response.json().catch(() => ({}))) as {
+    module?: ServerBotModuleState;
+    error?: string;
+    details?: Record<string, string[]>;
+  };
+  if (!response.ok || !body.module) {
+    throw new Error(extractApiError(body, 'Unable to save bot module settings.'));
+  }
+  return body.module;
 }

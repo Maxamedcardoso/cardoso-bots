@@ -160,3 +160,52 @@ export interface ConnectedServersResponse {
   guilds: ConnectedGuild[];
   syncedAt: string | null;
 }
+
+export type StorageEngineKind = 'postgresql-prisma' | 'local-file-fallback';
+
+export type BotConfigValues = Record<string, string | number | boolean>;
+
+export interface ServerBotModuleState {
+  bot: BotDefinition;
+  enabled: boolean;
+  config: BotConfigValues;
+  updatedAt: string | null;
+  updatedByUserId: string | null;
+}
+
+export interface GuildBotConfigsResponse {
+  guildId: string;
+  guildName: string;
+  botPresent: boolean;
+  inviteUrl: string | null;
+  storageEngine: StorageEngineKind;
+  modules: ServerBotModuleState[];
+}
+
+export interface UpdateBotConfigInput {
+  enabled: boolean;
+  config: BotConfigValues;
+}
+
+export interface BackgroundJobStatus {
+  name: string;
+  description: string;
+  intervalMs: number;
+  running: boolean;
+  runCount: number;
+  lastRunAt: string | null;
+  lastDurationMs: number | null;
+  lastStatus: 'idle' | 'ok' | 'error';
+  lastError: string | null;
+}
+
+export interface PlatformEngineStatusResponse {
+  phase: number;
+  storageEngine: StorageEngineKind;
+  databaseUrlConfigured: boolean;
+  discordBotTokenConfigured: boolean;
+  discordClientIdConfigured: boolean;
+  registeredModulesCount: number;
+  jobs: BackgroundJobStatus[];
+  timestamp: string;
+}
