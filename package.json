@@ -1,0 +1,26 @@
+{
+  "name": "cardoso-bots",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CARDOSO BOTS — Global Modular AI & Discord Bot Ecosystem (Phase 1 Foundation)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c cyan,magenta \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:api": "npm --workspace=@cardoso/api run dev",
+    "dev:web": "npm --workspace=@cardoso/web run dev",
+    "build": "npm --workspace=@cardoso/shared run build && npm --workspace=@cardoso/api run build && npm --workspace=@cardoso/web run build",
+    "typecheck": "npm --workspace=@cardoso/shared run typecheck && npm --workspace=@cardoso/api run typecheck && npm --workspace=@cardoso/web run typecheck",
+    "test": "npm --workspace=@cardoso/shared run test && npm --workspace=@cardoso/api run test && npm --workspace=@cardoso/web run test"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  }
+}

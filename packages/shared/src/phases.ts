@@ -1,0 +1,151 @@
+import type { DevelopmentPhase, FreeFirstTierItem } from './types.js';
+
+export const DEVELOPMENT_PHASES: readonly DevelopmentPhase[] = [
+  {
+    phase: 1,
+    title: 'Phase 1 — Foundation',
+    somaliTitle: 'Marxaladda 1aad — Aasaaska Platform-ka',
+    status: 'completed',
+    summary:
+      'Monorepo structure, Git initialization, premium responsive website, 10-bot marketplace, documentation hub, and foundational Express API.',
+    deliverables: [
+      'Workspace monorepo (@cardoso/shared, @cardoso/api, @cardoso/web)',
+      'Git repository & environment template (.env.example)',
+      'Responsive website with English, Somali, and Arabic UI support',
+      'Bot Marketplace & 10 dedicated bot detail pages',
+      'Documentation hub, Contact/Support API, and automated tests',
+    ],
+  },
+  {
+    phase: 2,
+    title: 'Phase 2 — Authentication',
+    somaliTitle: 'Marxaladda 2aad — Xaqiijinta & Discord OAuth2',
+    status: 'next',
+    summary:
+      'Discord OAuth2 login, user accounts, encrypted sessions, connected Discord server discovery, and strict permission verification.',
+    deliverables: [
+      'Discord OAuth2 flow with state validation',
+      'User accounts & secure password hashing',
+      'Connected Discord server listing & Manage Guild checks',
+      'HttpOnly session handling & tenant isolation middleware',
+    ],
+  },
+  {
+    phase: 3,
+    title: 'Phase 3 — Central Bot Engine',
+    somaliTitle: 'Marxaladda 3aad — Mashiinka Dhexe ee Bot-yada',
+    status: 'planned',
+    summary:
+      'Discord.js modular bot registry, PostgreSQL + Prisma ORM database schema, per-server configuration management, background jobs, and structured logging.',
+    deliverables: [
+      'PostgreSQL schema & Prisma migrations',
+      'Modular Discord.js slash-command & event loader',
+      'Per-server bot toggle & configuration persistence',
+      'Structured logging & job scheduler foundation',
+    ],
+  },
+  {
+    phase: 4,
+    title: 'Phase 4 — Core Bots & Free-First AI Engine',
+    somaliTitle: 'Marxaladda 4aad — Bot-yada Muhiimka ah & Mashiinka AI',
+    status: 'planned',
+    summary:
+      'Shared AI Engine (free-tier online + local Ollama fallback) powering CARDOSO AI, Moderator, Welcome, Tickets, Translator, Gaming, and Automation.',
+    deliverables: [
+      'Central AI Engine with Somali/English/Arabic verification & Ollama fallback',
+      'CARDOSO AI & CARDOSO TRANSLATOR modules',
+      'CARDOSO MODERATOR, WELCOME, TICKETS, GAMING & AUTOMATION modules',
+    ],
+  },
+  {
+    phase: 5,
+    title: 'Phase 5 — Voice AI & Audio',
+    somaliTitle: 'Marxaladda 5aad — Codka AI (Voice AI) & Muusigga',
+    status: 'planned',
+    summary:
+      'Independent Voice AI pipeline (Discord Voice -> Whisper.cpp -> Central AI -> Piper TTS -> Playback) with strict consent controls and CARDOSO MUSIC.',
+    deliverables: [
+      'Single-speaker MVP voice pipeline with visible consent notice',
+      'Mute, stop, and disconnect voice controls (no default recording storage)',
+      'Authorized copyright-compliant CARDOSO MUSIC queue player',
+    ],
+  },
+  {
+    phase: 6,
+    title: 'Phase 6 — Customer Dashboard',
+    somaliTitle: 'Marxaladda 6aad — Dashboard-ka Macmiilka',
+    status: 'planned',
+    summary:
+      'Tenant-isolated customer dashboard for managing Discord servers, bot installations, feature toggles, AI personalities, moderation logs, and CARDOSO ANALYTICS.',
+    deliverables: [
+      'Connected server switcher & bot installation controls',
+      'Live per-bot configuration editors & AI provider selector',
+      'Usage statistics, analytics charts, and moderation audit logs',
+    ],
+  },
+  {
+    phase: 7,
+    title: 'Phase 7 — Admin Dashboard',
+    somaliTitle: 'Marxaladda 7aad — Dashboard-ka Maamulka (Admin)',
+    status: 'planned',
+    summary:
+      'Role-based administrator portal for user & server oversight, AI provider management, system health, security events, and global feature flags.',
+    deliverables: [
+      'Strict RBAC guarding all admin routes and API endpoints',
+      'User, server, and bot fleet monitoring',
+      'System health, error logs, and security event audit viewer',
+    ],
+  },
+  {
+    phase: 8,
+    title: 'Phase 8 — Testing & Production Deployment',
+    somaliTitle: 'Marxaladda 8aad — Tijaabin Dhamaystiran & Daahfur',
+    status: 'planned',
+    summary:
+      'End-to-end verification, security hardening audit, Docker Compose & Nginx reverse proxy setup, and production deployment runbooks.',
+    deliverables: [
+      'Full unit, integration, and security review pass',
+      'Dockerfiles, docker-compose.yml, and Nginx TLS configuration',
+      'Production deployment and backup documentation',
+    ],
+  },
+] as const;
+
+export const FREE_FIRST_MATRIX: readonly FreeFirstTierItem[] = [
+  {
+    layer: 'Web, API & Bot Runtime',
+    freeOption: 'React, Tailwind CSS, Node.js, Express, TypeScript, Discord.js',
+    limitsAndNotes: '100% free & open source locally on Windows (8GB RAM friendly).',
+    optionalPaidPath: 'VPS or cloud container hosting when scaling to 24/7 public uptime.',
+  },
+  {
+    layer: 'Database & ORM',
+    freeOption: 'PostgreSQL + Prisma ORM (local or Docker)',
+    limitsAndNotes: '100% free locally; local storage bounded by laptop disk and RAM.',
+    optionalPaidPath: 'Managed PostgreSQL (Supabase/Neon/RDS) for high-availability production.',
+  },
+  {
+    layer: 'Online AI Inference',
+    freeOption: 'Configurable free-tier hosted AI provider adapter',
+    limitsAndNotes: 'Not unlimited — subject to provider requests-per-minute and daily token caps.',
+    optionalPaidPath: 'Administrator-approved API billing only if manually configured later.',
+  },
+  {
+    layer: 'Local AI Fallback',
+    freeOption: 'Ollama (small 3B quantized model e.g. qwen2.5:3b / llama3.2:3b)',
+    limitsAndNotes: 'Free & offline; requires ~2.5–3.5 GB RAM. Run independently on 8GB laptops.',
+    optionalPaidPath: 'Dedicated GPU server for faster multi-server concurrent AI inference.',
+  },
+  {
+    layer: 'Voice AI Pipeline',
+    freeOption: 'Whisper.cpp (STT) + Piper (TTS) + FFmpeg',
+    limitsAndNotes: '100% open source; single-speaker MVP first to stay smooth on 8GB RAM.',
+    optionalPaidPath: 'Dedicated voice worker node for large multi-channel communities.',
+  },
+  {
+    layer: 'Hosting & 24/7 Uptime',
+    freeOption: 'Local Windows development + GitHub + Docker',
+    limitsAndNotes: 'Local laptop runs when powered on; free cloud tiers have sleep/compute limits.',
+    optionalPaidPath: 'Paid Linux VPS ($5–$20/mo) + Nginx + TLS when ready for global 24/7 production.',
+  },
+] as const;
