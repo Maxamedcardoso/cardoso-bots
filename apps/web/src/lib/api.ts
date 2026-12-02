@@ -11,7 +11,12 @@ import {
   type AuthUser,
   type BotDefinition,
   type ConnectedServersResponse,
+  type CustomerDashboardOverviewResponse,
+  type GuildActivityOverviewResponse,
+  type GuildAiSettingsInput,
+  type GuildAnalyticsResponse,
   type GuildBotConfigsResponse,
+  type ModerationLogEntry,
   type PlatformEngineStatusResponse,
   type PlatformStatusResponse,
   type ServerBotModuleState,
@@ -40,8 +45,8 @@ function buildFallbackPlatformStatus(): PlatformStatusResponse {
   return {
     brand: 'CARDOSO BOTS',
     tagline: 'Intelligence That Brings Communities Together.',
-    version: '0.5.0',
-    currentPhase: 5,
+    version: '0.6.0',
+    currentPhase: 6,
     environment: 'static-preview',
     apiStatus: 'online',
     totalBotsCataloged: CARDOSO_BOTS.length,
@@ -413,4 +418,115 @@ export async function fetchVoiceSystemStatus(): Promise<VoiceSystemStatusRespons
   } catch {
     return null;
   }
+}
+
+export async function fetchCustomerDashboardOverview(): Promise<CustomerDashboardOverviewResponse> {
+  const response = await fetch('/api/dashboard/overview', {
+    credentials: 'include',
+  });
+  const body = (await response.json().catch(() => ({}))) as Partial<CustomerDashboardOverviewResponse> & {
+    error?: string;
+  };
+  if (!response.ok || !body.totals) {
+    throw new Error(body.error ?? 'Unable to load Customer Dashboard overview.');
+  }
+  return body as CustomerDashboardOverviewResponse;
+}
+
+export async function fetchGuildAnalytics(
+  guildId: string,
+  days: 7 | 30 = 7
+): Promise<GuildAnalyticsResponse> {
+  const response = await fetch(
+    `/api/dashboard/servers/${encodeURIComponent(guildId)}/analytics?days=${days}`,
+    { credentials: 'include' }
+  );
+  const body = (await response.json().catch(() => ({}))) as Partial<GuildAnalyticsResponse> & {
+    error?: string;
+  };
+  if (!response.ok || !body.summary) {
+    throw new Error(body.error ?? 'Unable to load server analytics.');
+  }
+  return body as GuildAnalyticsResponse;
+}
+
+export async function saveGuildAiSettings(
+  guildId: string,
+  input: GuildAiSettingsInput
+): Promise<ServerBotModuleState> {
+  const response = await fetch(
+    `/api/dashboard/servers/${encodeURIComponent(guildId)}/ai-settings`,
+    {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }
+  );
+  const body = (await response.json().catch(() => ({}))) as {
+    module?: ServerBotModuleState;
+    error?: string;
+    details?: Record<string, string[]>;
+  };
+  if (!response.ok || !body.module) {
+    throw new Error(extractApiError(body, 'Unable to save server AI settings.'));
+  }
+  return body.module;
+}
+
+export async function fetchGuildModerationLogs(
+  guildId: string,
+  action = 'ALL'
+): Promise<ModerationLogEntry[]> {
+  const response = await fetch(
+    `/api/dashboard/servers/${encodeURIComponent(guildId)}/moderation-logs?action=${encodeURIComponent(action)}`,
+    { credentials: 'include' }
+  );
+  const body = (await response.json().catch(() => ({}))) as {
+    logs?: ModerationLogEntry[];
+    error?: string;
+  };
+  if (!response.ok || !Array.isArray(body.logs)) {
+    throw new Error(body.error ?? 'Unable to load moderation logs.');
+  }
+  return body.logs;
+}
+
+export async function purgeGuildModerationLogs(
+  guildId: string
+): Promise<{ deletedCount: number; message: string }> {
+  const response = await fetch(
+    `/api/dashboard/servers/${encodeURIComponent(guildId)}/moderation-logs`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+    }
+  );
+  const body = (await response.json().catch(() => ({}))) as {
+    deletedCount?: number;
+    message?: string;
+    error?: string;
+  };
+  if (!response.ok) {
+    throw new Error(body.error ?? 'Unable to purge moderation logs.');
+  }
+  return {
+    deletedCount: body.deletedCount ?? 0,
+    message: body.message ?? 'Moderation logs purged.',
+  };
+}
+
+export async function fetchGuildActivityOverview(
+  guildId: string
+): Promise<GuildActivityOverviewResponse> {
+  const response = await fetch(`/api/servers/${encodeURIComponent(guildId)}/activity`, {
+    credentials: 'include',
+  });
+  const body = (await response.json().catch(() => ({}))) as Partial<GuildActivityOverviewResponse> & {
+    error?: string;
+  };
+  if (!response.ok || !Array.isArray(body.tickets)) {
+    throw new Error(body.error ?? 'Unable to load server activity.');
+  }
+  return body as GuildActivityOverviewResponse;
 }

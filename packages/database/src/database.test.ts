@@ -180,4 +180,53 @@ describe('@cardoso/database Phase 3 core primitives', () => {
     await featureStore.markWorkflowRan('guild-A', wf.id);
     expect(await featureStore.listDueWorkflows()).toHaveLength(0);
   });
+
+  it('tracks tenant-isolated command usage analytics and purges moderation logs safely for one guild', async () => {
+    const featureStore = new FileFeatureDataStore(tempDir);
+
+    await featureStore.recordCommandUsage({
+      guildId: 'guild-analytics-1',
+      botId: 'cardoso-ai',
+      commandName: 'ai',
+      succeeded: true,
+    });
+    await featureStore.recordCommandUsage({
+      guildId: 'guild-analytics-1',
+      botId: 'cardoso-analytics',
+      commandName: 'analytics',
+      succeeded: true,
+    });
+    await featureStore.recordCommandUsage({
+      guildId: 'guild-analytics-2',
+      botId: 'cardoso-music',
+      commandName: 'music',
+      succeeded: true,
+    });
+
+    const g1Usage = await featureStore.listCommandUsage('guild-analytics-1', 7);
+    const g2Usage = await featureStore.listCommandUsage('guild-analytics-2', 7);
+    expect(g1Usage).toHaveLength(2);
+    expect(g2Usage).toHaveLength(1);
+
+    await featureStore.addModerationLog({
+      guildId: 'guild-analytics-1',
+      action: 'WARN',
+      targetDiscordId: 'u-100',
+      actorDiscordId: 'u-mod',
+      reason: 'Rule 1 warning',
+    });
+    await featureStore.addModerationLog({
+      guildId: 'guild-analytics-2',
+      action: 'TIMEOUT',
+      targetDiscordId: 'u-200',
+      actorDiscordId: 'u-mod',
+      reason: 'Cooldown timeout',
+    });
+
+    const purgedCount = await featureStore.purgeModerationLogs('guild-analytics-1');
+    expect(purgedCount).toBe(1);
+    expect(await featureStore.listModerationLogs('guild-analytics-1')).toHaveLength(0);
+    // Tenant isolation: guild-analytics-2 logs remain completely untouched
+    expect(await featureStore.listModerationLogs('guild-analytics-2')).toHaveLength(1);
+  });
 });

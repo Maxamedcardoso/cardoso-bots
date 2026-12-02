@@ -20,6 +20,7 @@ import { loadConfig, type ApiConfig } from './config.js';
 import { createAiRouter } from './routes/ai.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createBotsRouter } from './routes/bots.js';
+import { createDashboardRouter } from './routes/dashboard.js';
 import { createHealthRouter } from './routes/health.js';
 import { createPlatformRouter } from './routes/platform.js';
 import { createServersRouter } from './routes/servers.js';
@@ -158,6 +159,15 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       botConfigStore,
       featureStore,
       discordClient,
+    })
+  );
+  app.use(
+    '/api/dashboard',
+    createDashboardRouter({
+      config,
+      authStore,
+      botConfigStore,
+      featureStore,
     })
   );
 

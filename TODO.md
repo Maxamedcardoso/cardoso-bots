@@ -43,12 +43,13 @@
 - [x] Expose `/api/voice/status` diagnostics API and `VoiceStatusCard` on `/account`
 - [x] Verify 7-workspace build, 43/43 tests, live voice worker diagnostics, and update `DEVELOPMENT_STATUS.md`
 
-## Phase 6 — Customer Dashboard & Analytics (Next)
-- [ ] Build authenticated, tenant-isolated Customer Dashboard in `apps/web`
-- [ ] Connect server management, bot installation toggles, settings editors, AI provider/personality controls
-- [ ] Implement CARDOSO ANALYTICS and moderation log viewer
+## Phase 6 — Customer Dashboard & Analytics
+- [x] Build Bot #10 (`CARDOSO ANALYTICS`) with `/analytics overview` & `/analytics moderation` plus privacy-conscious command usage tracking
+- [x] Build tenant-isolated Customer Dashboard API routes (`/api/dashboard/overview`, analytics, AI settings, filterable moderation logs & controlled log purge)
+- [x] Build authenticated, multi-server Customer Dashboard UI (`/dashboard`) with 5 real tabs (Analytics, 10 Bot Modules, AI Settings, Moderation & Tickets, XP/Workflows/Voice)
+- [x] Verify 7-workspace build/typecheck, 47/47 automated tests (including cross-tenant `403` checks), live API smoke test, and update `DEVELOPMENT_STATUS.md`
 
-## Phase 7 — Admin Dashboard
+## Phase 7 — Admin Dashboard (Next)
 - [ ] Enforce strict RBAC separating Admin roles from standard customers
 - [ ] Build Admin Dashboard (user management, server & bot monitoring, AI provider config, system health, error & security logs)
 

@@ -75,20 +75,20 @@ export const DEVELOPMENT_PHASES: readonly DevelopmentPhase[] = [
     phase: 6,
     title: 'Phase 6 — Customer Dashboard',
     somaliTitle: 'Marxaladda 6aad — Dashboard-ka Macmiilka',
-    status: 'next',
+    status: 'completed',
     summary:
       'Tenant-isolated customer dashboard for managing Discord servers, bot installations, feature toggles, AI personalities, moderation logs, and CARDOSO ANALYTICS.',
     deliverables: [
-      'Connected server switcher & bot installation controls',
-      'Live per-bot configuration editors & AI provider selector',
-      'Usage statistics, analytics charts, and moderation audit logs',
+      'Dedicated multi-server Customer Dashboard (/dashboard) with strict tenant isolation',
+      'Live per-bot configuration editors, Discord Invite links & AI settings console',
+      'CARDOSO ANALYTICS (Bot #10) with privacy-conscious usage rollups & moderation log controls',
     ],
   },
   {
     phase: 7,
     title: 'Phase 7 — Admin Dashboard',
     somaliTitle: 'Marxaladda 7aad — Dashboard-ka Maamulka (Admin)',
-    status: 'planned',
+    status: 'next',
     summary:
       'Role-based administrator portal for user & server oversight, AI provider management, system health, security events, and global feature flags.',
     deliverables: [

@@ -10,6 +10,7 @@ export interface Translations {
     docs: string;
     contact: string;
     signIn: string;
+    dashboard: string;
     account: string;
     signOut: string;
   };
@@ -69,11 +70,12 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       docs: 'Docs',
       contact: 'Support',
       signIn: 'Sign In',
+      dashboard: 'Dashboard',
       account: 'Account & Servers',
       signOut: 'Sign Out',
     },
     hero: {
-      badge: 'Phase 5 Voice AI & Authorized Music Live · Modular Global Discord Ecosystem',
+      badge: 'Phase 6 Customer Dashboard Live · All 10 Modular Bots Active',
       titleLine1: 'Intelligence That Brings',
       titleLine2: 'Communities Together.',
       subtitle:
@@ -134,11 +136,12 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       docs: 'Dukumenti',
       contact: 'Taageero',
       signIn: 'Gal / Isdiiwaangeli',
+      dashboard: 'Dashboard',
       account: 'Koontada & Server-rada',
       signOut: 'Ka Bax',
     },
     hero: {
-      badge: 'Marxaladda 5aad (Voice AI & Music) Waa Diyaar · Nidaamka Caalamiga ah ee Discord Bots',
+      badge: 'Marxaladda 6aad (Customer Dashboard & 10/10 Bots) Waa Diyaar',
       titleLine1: 'Garaad Isku Keena',
       titleLine2: 'Bulshooyinka Caalamka.',
       subtitle:
@@ -199,11 +202,12 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       docs: 'التوثيق',
       contact: 'الدعم',
       signIn: 'تسجيل الدخول',
+      dashboard: 'لوحة التحكم',
       account: 'الحساب والخوادم',
       signOut: 'خروج',
     },
     hero: {
-      badge: 'المرحلة 5 (الصوت الذكي والموسيقى المرخصة) جاهزة · منظومة بوتات ديسكورد عالمية',
+      badge: 'المرحلة 6 (لوحة تحكم العملاء وجميع البوتات الـ 10) جاهزة',
       titleLine1: 'ذكاء يجمع',
       titleLine2: 'المجتمعات معاً.',
       subtitle:

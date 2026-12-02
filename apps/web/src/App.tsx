@@ -7,6 +7,7 @@ import { AboutPage } from './pages/AboutPage';
 import { AccountPage } from './pages/AccountPage';
 import { BotDetailPage } from './pages/BotDetailPage';
 import { ContactPage } from './pages/ContactPage';
+import { DashboardPage } from './pages/DashboardPage';
 import { DocsPage } from './pages/DocsPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
@@ -31,6 +32,7 @@ export function App() {
               <Route path="/register" element={<LoginPage />} />
               <Route path="/auth" element={<LoginPage />} />
               <Route path="/account" element={<AccountPage />} />
+              <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </main>

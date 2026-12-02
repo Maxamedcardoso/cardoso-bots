@@ -39,7 +39,8 @@ describe('@cardoso/shared catalog integrity', () => {
     expect(DEVELOPMENT_PHASES[2]?.status).toBe('completed');
     expect(DEVELOPMENT_PHASES[3]?.status).toBe('completed');
     expect(DEVELOPMENT_PHASES[4]?.status).toBe('completed');
-    expect(DEVELOPMENT_PHASES[5]?.status).toBe('next');
+    expect(DEVELOPMENT_PHASES[5]?.status).toBe('completed');
+    expect(DEVELOPMENT_PHASES[6]?.status).toBe('next');
     expect(FREE_FIRST_MATRIX.length).toBeGreaterThanOrEqual(5);
   });
 });

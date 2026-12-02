@@ -126,6 +126,7 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
         'challenge',
         'music',
         'auto',
+        'analytics',
       ])
     );
   });
@@ -356,5 +357,41 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     });
     await registry.dispatchCommand(goodMusic.interaction);
     expect(goodMusic.replies[0]?.content).toContain('Now Playing');
-  });
+  }, 15_000);
+
+  it('executes Phase 6 CARDOSO ANALYTICS (Bot #10) overview & moderation reports cleanly', async () => {
+    const guildId = 'guild-analytics-p6';
+    await store.upsertGuildModule({
+      guildId,
+      botId: 'cardoso-analytics',
+      enabled: true,
+      updatedByUserId: 'admin',
+    });
+
+    await featureStore.recordCommandUsage({
+      guildId,
+      botId: 'cardoso-ai',
+      commandName: 'ai',
+      succeeded: true,
+    });
+
+    const analyticsOverview = createFakeInteraction({
+      commandName: 'analytics',
+      subcommand: 'overview',
+      guildId,
+      strings: { period: '7d' },
+    });
+    await registry.dispatchCommand(analyticsOverview.interaction);
+    expect(analyticsOverview.replies[0]?.content).toContain('CARDOSO ANALYTICS — Server Overview');
+    expect(analyticsOverview.replies[0]?.content).toContain('Commands Executed (7d)');
+
+    const analyticsMod = createFakeInteraction({
+      commandName: 'analytics',
+      subcommand: 'moderation',
+      guildId,
+      strings: { period: '30d' },
+    });
+    await registry.dispatchCommand(analyticsMod.interaction);
+    expect(analyticsMod.replies[0]?.content).toContain('CARDOSO ANALYTICS — Moderation & Support (30d)');
+  }, 15_000);
 });

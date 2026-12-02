@@ -1,6 +1,7 @@
 import { CARDOSO_BOTS } from '@cardoso/shared';
 import type { BotModulePlugin } from '../registry/types.js';
 import { createAiModulePlugin } from './aiModule.js';
+import { createAnalyticsModulePlugin } from './analyticsModule.js';
 import { createAutomationModulePlugin } from './automationModule.js';
 import { createGamingModulePlugin } from './gamingModule.js';
 import { createModeratorModulePlugin } from './moderatorModule.js';
@@ -11,33 +12,28 @@ import { createVoiceModulePlugin } from './voiceModule.js';
 import { createWelcomeModulePlugin } from './welcomeModule.js';
 
 /**
- * Registers all 10 canonical CARDOSO bots inside the Central Bot Engine:
- * - 7 active Phase 4 Core Bots (AI, Translator, Moderator, Welcome, Tickets, Gaming, Automation)
- * - 2 active Phase 5 Voice & Audio Bots (CARDOSO VOICE AI, CARDOSO MUSIC)
- * - 1 Phase 6 Analytics descriptor (CARDOSO ANALYTICS)
+ * Registers all 10 / 10 active modular CARDOSO bots inside the Central Bot Engine:
+ * AI, Voice AI, Moderator, Tickets, Welcome, Translator, Gaming, Music, Automation, and Analytics.
  */
 export function createCatalogModulePlugins(): BotModulePlugin[] {
   const activeMap = new Map<string, BotModulePlugin>([
     ['cardoso-ai', createAiModulePlugin()],
     ['cardoso-voice-ai', createVoiceModulePlugin()],
-    ['cardoso-translator', createTranslatorModulePlugin()],
     ['cardoso-moderator', createModeratorModulePlugin()],
-    ['cardoso-welcome', createWelcomeModulePlugin()],
     ['cardoso-tickets', createTicketsModulePlugin()],
+    ['cardoso-welcome', createWelcomeModulePlugin()],
+    ['cardoso-translator', createTranslatorModulePlugin()],
     ['cardoso-gaming', createGamingModulePlugin()],
     ['cardoso-music', createMusicModulePlugin()],
     ['cardoso-automation', createAutomationModulePlugin()],
+    ['cardoso-analytics', createAnalyticsModulePlugin()],
   ]);
 
   return CARDOSO_BOTS.map((definition) => {
     const active = activeMap.get(definition.id);
-    if (active) return active;
-
-    return {
-      id: definition.id,
-      definition,
-      commandNames: [],
-      commandsJson: [],
-    };
+    if (!active) {
+      throw new Error(`Missing runtime plugin for catalog bot "${definition.id}"`);
+    }
+    return active;
   });
 }

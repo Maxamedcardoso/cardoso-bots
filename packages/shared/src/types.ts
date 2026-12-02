@@ -312,3 +312,71 @@ export interface VoiceSystemStatusResponse {
   binaries: VoiceBinaryDiagnostic[];
   timestamp: string;
 }
+
+export interface CommandUsageRecord {
+  id: string;
+  guildId: string;
+  botId: string;
+  commandName: string;
+  latencyMs: number;
+  createdAt: string;
+}
+
+export interface DashboardServerSummary {
+  guildId: string;
+  name: string;
+  iconUrl: string | null;
+  accessRole: GuildAccessRole;
+  botPresent: boolean;
+  inviteUrl: string | null;
+  enabledBotsCount: number;
+  commandsCount: number;
+  moderationCount: number;
+  openTicketsCount: number;
+}
+
+export interface CustomerDashboardOverviewResponse {
+  user: AuthUser;
+  discordConnected: boolean;
+  storageEngine: StorageEngineKind;
+  totals: {
+    serversCount: number;
+    enabledBotsTotal: number;
+    commandsExecutedTotal: number;
+    moderationActionsTotal: number;
+    openTicketsTotal: number;
+    activeWorkflowsTotal: number;
+  };
+  servers: DashboardServerSummary[];
+  timestamp: string;
+}
+
+export interface GuildAnalyticsResponse {
+  guildId: string;
+  guildName: string;
+  periodDays: number;
+  privacyNotice: string;
+  summary: {
+    enabledBotsCount: number;
+    totalCommands: number;
+    totalModerationActions: number;
+    totalTickets: number;
+    openTickets: number;
+    closedTickets: number;
+    averageTicketRating: number | null;
+    trackedMembers: number;
+    activeWorkflows: number;
+  };
+  commandsByBot: Array<{ botId: string; count: number }>;
+  moderationByAction: Array<{ action: ModerationLogEntry['action']; count: number }>;
+  dailyCommands: Array<{ date: string; count: number }>;
+  topMembers: GamingProfileSummary[];
+  timestamp: string;
+}
+
+export interface GuildAiSettingsInput {
+  enabled: boolean;
+  personality: AiPersonalityId;
+  memoryRetentionDays: number;
+  fallbackToOllama: boolean;
+}

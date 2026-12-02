@@ -256,11 +256,21 @@ export class ModularBotRegistry {
     }
 
     await plugin.handleCommand(interaction, this.createContext());
+    const durationMs = Date.now() - startedAt;
+    await this.featureStore
+      .recordCommandUsage({
+        guildId: interaction.guildId,
+        botId: plugin.id,
+        commandName: cmdName,
+        latencyMs: durationMs,
+      })
+      .catch(() => undefined);
+
     this.logger.info('Dispatched modular bot command', {
       moduleId: plugin.id,
       command: cmdName,
       guildId: interaction.guildId,
-      durationMs: Date.now() - startedAt,
+      durationMs,
     });
   }
 

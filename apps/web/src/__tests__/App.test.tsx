@@ -460,4 +460,194 @@ describe('CARDOSO BOTS Phase 1 & Phase 2 Web Application', () => {
       expect(screen.getByText(/Waan ku salaamay walaal! CARDOSO AI waa diyaar\./i)).toBeInTheDocument();
     });
   });
+
+  it('renders Phase 6 Customer Dashboard (/dashboard), shows guild analytics, and saves Server AI settings', async () => {
+    const user = userEvent.setup();
+    const aiBot = CARDOSO_BOTS[0]!;
+
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/auth/me')) {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            discordOAuthConfigured: true,
+            discordRedirectUri: 'http://127.0.0.1:4000/api/auth/discord/callback',
+            sessionExpiresAt: '2026-12-08T16:00:00.000Z',
+            user: {
+              id: 'usr_p6_1',
+              email: 'owner@cardosobots.org',
+              displayName: 'Mohamed Owner',
+              role: 'USER',
+              discordAccount: {
+                discordId: '111222333',
+                username: 'mohamed_owner',
+                globalName: 'Mohamed Owner',
+                avatarUrl: null,
+                connectedAt: '2026-12-01T16:00:00.000Z',
+                lastSyncedAt: '2026-12-01T16:00:00.000Z',
+              },
+              createdAt: '2026-12-01T16:00:00.000Z',
+              lastLoginAt: '2026-12-01T16:00:00.000Z',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/dashboard/overview')) {
+        return new Response(
+          JSON.stringify({
+            storageEngine: 'postgresql-prisma',
+            totals: {
+              serversCount: 1,
+              enabledBotsTotal: 4,
+              commandsExecutedTotal: 27,
+              moderationActionsTotal: 2,
+              openTicketsTotal: 1,
+            },
+            servers: [
+              {
+                guildId: 'guild-dash-1',
+                name: 'Somali Developers HQ',
+                iconUrl: null,
+                accessRole: 'OWNER',
+                botPresent: true,
+                enabledBotsCount: 4,
+                totalBotsCount: 10,
+                commandsLast30Days: 27,
+                moderationActionsCount: 2,
+                openTicketsCount: 1,
+                inviteUrl: 'https://discord.com/oauth2/authorize?client_id=1577372228650012722&guild_id=guild-dash-1',
+              },
+            ],
+            timestamp: '2026-12-02T09:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/dashboard/servers/guild-dash-1/analytics')) {
+        return new Response(
+          JSON.stringify({
+            guildId: 'guild-dash-1',
+            guildName: 'Somali Developers HQ',
+            periodDays: 7,
+            privacyNotice: 'Aggregate server counts only — no private messages or voice audio stored.',
+            summary: {
+              totalCommands: 27,
+              totalModerationActions: 2,
+              openTickets: 1,
+              closedTickets: 3,
+              averageTicketRating: 4.8,
+              rankedMembers: 12,
+              activeWorkflows: 2,
+            },
+            dailyCommands: [
+              { date: '2026-12-01', count: 10 },
+              { date: '2026-12-02', count: 17 },
+            ],
+            commandsByBot: [{ botId: 'cardoso-ai', count: 20 }],
+            moderationByAction: [{ action: 'WARN', count: 2 }],
+            generatedAt: '2026-12-02T09:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/servers/guild-dash-1/activity')) {
+        return new Response(
+          JSON.stringify({
+            guildId: 'guild-dash-1',
+            moderationLogs: [],
+            tickets: [],
+            leaderboard: [],
+            workflows: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/dashboard/servers/guild-dash-1/moderation-logs')) {
+        return new Response(
+          JSON.stringify({
+            guildId: 'guild-dash-1',
+            logs: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/servers/guild-dash-1/bots')) {
+        return new Response(
+          JSON.stringify({
+            guildId: 'guild-dash-1',
+            guildName: 'Somali Developers HQ',
+            botPresent: true,
+            inviteUrl: null,
+            storageEngine: 'postgresql-prisma',
+            modules: [
+              {
+                bot: aiBot,
+                enabled: true,
+                config: {
+                  personality: 'helpful-global',
+                  memoryRetentionDays: 7,
+                  fallbackToOllama: true,
+                },
+                updatedAt: '2026-12-02T08:00:00.000Z',
+                updatedByUserId: 'usr_p6_1',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/dashboard/servers/guild-dash-1/ai-settings') && init?.method === 'PUT') {
+        return new Response(
+          JSON.stringify({
+            guildId: 'guild-dash-1',
+            module: {
+              bot: aiBot,
+              enabled: true,
+              config: {
+                personality: 'coder',
+                memoryRetentionDays: 14,
+                fallbackToOllama: true,
+              },
+              updatedAt: '2026-12-02T09:05:00.000Z',
+              updatedByUserId: 'usr_p6_1',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/ai/status')) {
+        return new Response(
+          JSON.stringify({
+            neverSilentPaidSwitch: true,
+            freeFirstNotice: 'Free-First AI Chain active.',
+            providers: [],
+            timestamp: '2026-12-02T09:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ status: 'ok', phase: 6 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    renderAt('/dashboard');
+
+    expect(await screen.findByText(/CARDOSO ANALYTICS — Server Insights/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Somali Developers HQ').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('4.8 / 5')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /AI Settings/i }));
+    await user.selectOptions(screen.getByLabelText(/Default AI Personality/i), 'coder');
+    await user.click(screen.getByRole('button', { name: /Save Server AI Settings/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Server AI settings saved securely for this Discord server\./i)
+      ).toBeInTheDocument();
+    });
+  });
 });

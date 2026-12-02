@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {
+  CommandUsageRecord,
   GamingProfileSummary,
   ModerationLogEntry,
   ScheduledWorkflowSummary,
@@ -36,6 +37,7 @@ interface StoredFeatureData {
   gamingProfiles: GamingProfileSummary[];
   challenges: GuildChallengeRecord[];
   workflows: ScheduledWorkflowSummary[];
+  usageRecords: CommandUsageRecord[];
 }
 
 const EMPTY_FEATURE_DATA: StoredFeatureData = {
@@ -46,6 +48,7 @@ const EMPTY_FEATURE_DATA: StoredFeatureData = {
   gamingProfiles: [],
   challenges: [],
   workflows: [],
+  usageRecords: [],
 };
 
 export function calculateLevelFromXp(xp: number): number {
@@ -87,6 +90,7 @@ export class FileFeatureDataStore {
         gamingProfiles: Array.isArray(parsed.gamingProfiles) ? parsed.gamingProfiles : [],
         challenges: Array.isArray(parsed.challenges) ? parsed.challenges : [],
         workflows: Array.isArray(parsed.workflows) ? parsed.workflows : [],
+        usageRecords: Array.isArray(parsed.usageRecords) ? parsed.usageRecords : [],
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -439,6 +443,46 @@ export class FileFeatureDataStore {
         wf.lastRunAt = new Date().toISOString();
         wf.runCount += 1;
       }
+    });
+  }
+
+  // ---- USAGE & PRIVACY-CONSCIOUS ANALYTICS (PHASE 6) ----
+  async recordCommandUsage(input: {
+    guildId: string;
+    botId: string;
+    commandName: string;
+    latencyMs: number;
+  }): Promise<CommandUsageRecord> {
+    return this.mutate((data) => {
+      const record: CommandUsageRecord = {
+        id: `use_${crypto.randomBytes(4).toString('hex')}`,
+        guildId: input.guildId,
+        botId: input.botId,
+        commandName: input.commandName.slice(0, 60),
+        latencyMs: Math.max(0, Math.round(input.latencyMs)),
+        createdAt: new Date().toISOString(),
+      };
+      data.usageRecords.unshift(record);
+      if (data.usageRecords.length > 10000) {
+        data.usageRecords = data.usageRecords.slice(0, 10000);
+      }
+      return record;
+    });
+  }
+
+  async listCommandUsage(guildId: string, periodDays = 30): Promise<CommandUsageRecord[]> {
+    const data = await this.readData();
+    const cutoffMs = Date.now() - Math.max(1, periodDays) * 24 * 60 * 60 * 1000;
+    return data.usageRecords.filter(
+      (r) => r.guildId === guildId && Date.parse(r.createdAt) >= cutoffMs
+    );
+  }
+
+  async purgeModerationLogs(guildId: string): Promise<number> {
+    return this.mutate((data) => {
+      const before = data.moderationLogs.length;
+      data.moderationLogs = data.moderationLogs.filter((l) => l.guildId !== guildId);
+      return before - data.moderationLogs.length;
     });
   }
 }

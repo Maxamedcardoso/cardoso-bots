@@ -164,3 +164,27 @@ To enable full local Speech-to-Text and Text-to-Speech on Windows (8GB RAM frien
    - `/cardoso toggle bot:cardoso-voice-ai enabled:true`
    - `/voice join` → `/voice listen enabled:true` (or `/voice ask prompt:Asc walaal sidee tahay?`) → `/voice stop` → `/voice leave`
    - `/cardoso toggle bot:cardoso-music enabled:true` → `/music play url:https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.ogg`
+
+## 9. Customer Dashboard & CARDOSO ANALYTICS (Phase 6 — All 10/10 Bots Live)
+
+All 10 CARDOSO modular bots (including **Bot #10: CARDOSO ANALYTICS**) can now be managed from one dedicated, tenant-isolated Customer Dashboard:
+
+1. **Deploy the latest Discord slash commands (adds `/analytics`):**
+   ```powershell
+   npm run bot:deploy
+   ```
+2. **Start the API + Web Dashboard (and optionally the Bot Engine in a second terminal):**
+   ```powershell
+   # Terminal 1 (API + Customer Dashboard Web UI)
+   npm run dev
+
+   # Terminal 2 (Central Discord Bot Engine)
+   npm run dev:bot
+   ```
+3. **Open the Customer Dashboard in your browser:**
+   - Sign in at `http://127.0.0.1:5173/login` (or connect Discord on `/account`).
+   - Open `http://127.0.0.1:5173/dashboard` to switch between your verified Discord servers, inspect `7d / 30d` **CARDOSO ANALYTICS** charts, toggle any of the **10 Bot Modules**, tune per-server **AI Settings**, filter or purge **Moderation Audit Logs**, and view **Support Tickets, XP Leaderboards & Workflows**.
+4. **Use CARDOSO ANALYTICS inside Discord:**
+   - `/cardoso toggle bot:cardoso-analytics enabled:true`
+   - `/analytics overview period:7d`
+   - `/analytics moderation period:30d`

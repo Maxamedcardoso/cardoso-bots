@@ -1,4 +1,4 @@
-import { Cpu, Globe, LogIn, LogOut, Menu, User, X } from 'lucide-react';
+import { Cpu, Globe, LayoutDashboard, LogIn, LogOut, Menu, User, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
@@ -89,11 +89,18 @@ export function Navbar() {
           {user ? (
             <div className="flex items-center gap-2">
               <Link
-                to="/account"
-                className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3.5 py-2 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
+                to="/dashboard"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-400/15 px-3 py-2 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-400/25"
               >
-                <User className="h-4 w-4" />
-                <span className="max-w-[130px] truncate">{user.displayName}</span>
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                <span>{t.nav.dashboard}</span>
+              </Link>
+              <Link
+                to="/account"
+                className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
+              >
+                <User className="h-3.5 w-3.5" />
+                <span className="max-w-[110px] truncate">{user.displayName}</span>
               </Link>
               <button
                 type="button"
@@ -142,6 +149,9 @@ export function Navbar() {
             ))}
             {user ? (
               <>
+                <NavLink to="/dashboard" onClick={() => setMobileOpen(false)} className={linkClass}>
+                  {t.nav.dashboard}
+                </NavLink>
                 <NavLink to="/account" onClick={() => setMobileOpen(false)} className={linkClass}>
                   {t.nav.account} ({user.displayName})
                 </NavLink>

@@ -1,0 +1,314 @@
+import { Router } from 'express';
+import {
+  buildDiscordBotInviteUrl,
+  type BotConfigStore,
+  type FileFeatureDataStore,
+} from '@cardoso/database';
+import type {
+  CustomerDashboardOverviewResponse,
+  DashboardServerSummary,
+  GuildAnalyticsResponse,
+  ModerationLogEntry,
+} from '@cardoso/shared';
+import { z } from 'zod';
+import {
+  createRequireGuildAccessMiddleware,
+  requireAuth,
+  type AuthenticatedRequest,
+} from '../auth/middleware.js';
+import type { AuthStore } from '../auth/store.js';
+import type { ApiConfig } from '../config.js';
+
+const aiSettingsSchema = z.object({
+  enabled: z.boolean(),
+  personality: z.enum(['helpful-global', 'formal', 'community', 'coder']),
+  memoryRetentionDays: z.number().int().min(1).max(90),
+  fallbackToOllama: z.boolean(),
+});
+
+const moderationActionFilterSchema = z.enum([
+  'ALL',
+  'WARN',
+  'TIMEOUT',
+  'KICK',
+  'BAN',
+  'ANTI_SPAM',
+  'ANTI_RAID',
+  'ANTI_PHISHING',
+]);
+
+export interface DashboardRouterDeps {
+  config: ApiConfig;
+  authStore: AuthStore;
+  botConfigStore: BotConfigStore;
+  featureStore: FileFeatureDataStore;
+}
+
+export function createDashboardRouter({
+  config,
+  authStore,
+  botConfigStore,
+  featureStore,
+}: DashboardRouterDeps): Router {
+  const router = Router();
+  const requireGuildAccess = createRequireGuildAccessMiddleware(authStore);
+
+  // 1. Multi-server Customer Overview — strictly scoped to the signed-in user's verified guilds
+  router.get('/overview', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const user = req.authUser!;
+      const [publicUser, discordAccount, guildRecord] = await Promise.all([
+        authStore.toPublicUser(user),
+        authStore.findDiscordAccountByUserId(user.id),
+        authStore.getUserGuilds(user.id),
+      ]);
+
+      const guilds = guildRecord?.guilds ?? [];
+      const summaries: DashboardServerSummary[] = [];
+
+      let enabledBotsTotal = 0;
+      let commandsExecutedTotal = 0;
+      let moderationActionsTotal = 0;
+      let openTicketsTotal = 0;
+      let activeWorkflowsTotal = 0;
+
+      for (const guild of guilds) {
+        const [modules, presence, usage, modLogs, tickets, workflows] = await Promise.all([
+          botConfigStore.listGuildModules(guild.guildId),
+          botConfigStore.getServerPresence(guild.guildId),
+          featureStore.listCommandUsage(guild.guildId, 30),
+          featureStore.listModerationLogs(guild.guildId, undefined, 250),
+          featureStore.listTickets(guild.guildId, 250),
+          featureStore.listWorkflows(guild.guildId),
+        ]);
+
+        const enabledBotsCount = modules.filter((m) => m.enabled).length;
+        const openTicketsCount = tickets.filter((t) => t.status !== 'CLOSED').length;
+        const activeWorkflowsCount = workflows.filter((w) => w.enabled).length;
+
+        enabledBotsTotal += enabledBotsCount;
+        commandsExecutedTotal += usage.length;
+        moderationActionsTotal += modLogs.length;
+        openTicketsTotal += openTicketsCount;
+        activeWorkflowsTotal += activeWorkflowsCount;
+
+        summaries.push({
+          guildId: guild.guildId,
+          name: guild.name,
+          iconUrl: guild.iconUrl,
+          accessRole: guild.accessRole,
+          botPresent: Boolean(presence?.botPresent),
+          inviteUrl: buildDiscordBotInviteUrl(config.discordClientId, guild.guildId),
+          enabledBotsCount,
+          commandsCount: usage.length,
+          moderationCount: modLogs.length,
+          openTicketsCount,
+        });
+      }
+
+      const payload: CustomerDashboardOverviewResponse = {
+        user: publicUser,
+        discordConnected: Boolean(discordAccount),
+        storageEngine: botConfigStore.engine,
+        totals: {
+          serversCount: summaries.length,
+          enabledBotsTotal,
+          commandsExecutedTotal,
+          moderationActionsTotal,
+          openTicketsTotal,
+          activeWorkflowsTotal,
+        },
+        servers: summaries,
+        timestamp: new Date().toISOString(),
+      };
+
+      res.json(payload);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // 2. Per-server Privacy-Conscious Analytics (CARDOSO ANALYTICS)
+  router.get(
+    '/servers/:guildId/analytics',
+    requireAuth,
+    requireGuildAccess,
+    async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const guild = req.authorizedGuild!;
+        const rawDays = Number(req.query.days ?? 7);
+        const periodDays = rawDays === 30 ? 30 : 7;
+
+        const [modules, usage, modLogs, tickets, topMembers, workflows] = await Promise.all([
+          botConfigStore.listGuildModules(guild.guildId),
+          featureStore.listCommandUsage(guild.guildId, periodDays),
+          featureStore.listModerationLogs(guild.guildId, undefined, 500),
+          featureStore.listTickets(guild.guildId, 500),
+          featureStore.getLeaderboard(guild.guildId, 10),
+          featureStore.listWorkflows(guild.guildId),
+        ]);
+
+        const cutoffMs = Date.now() - periodDays * 24 * 60 * 60 * 1000;
+        const periodModLogs = modLogs.filter((l) => Date.parse(l.createdAt) >= cutoffMs);
+
+        const byBotMap = new Map<string, number>();
+        const dailyMap = new Map<string, number>();
+
+        for (let d = periodDays - 1; d >= 0; d--) {
+          const dayStr = new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+          dailyMap.set(dayStr, 0);
+        }
+
+        for (const rec of usage) {
+          byBotMap.set(rec.botId, (byBotMap.get(rec.botId) ?? 0) + 1);
+          const day = rec.createdAt.slice(0, 10);
+          if (dailyMap.has(day)) {
+            dailyMap.set(day, (dailyMap.get(day) ?? 0) + 1);
+          }
+        }
+
+        const modActionMap = new Map<ModerationLogEntry['action'], number>();
+        for (const entry of periodModLogs) {
+          modActionMap.set(entry.action, (modActionMap.get(entry.action) ?? 0) + 1);
+        }
+
+        const openTickets = tickets.filter((t) => t.status !== 'CLOSED').length;
+        const closedTickets = tickets.filter((t) => t.status === 'CLOSED').length;
+        const ratings = tickets
+          .map((t) => t.feedbackRating)
+          .filter((r): r is number => typeof r === 'number');
+        const averageTicketRating =
+          ratings.length > 0
+            ? Number((ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(2))
+            : null;
+
+        const payload: GuildAnalyticsResponse = {
+          guildId: guild.guildId,
+          guildName: guild.name,
+          periodDays,
+          privacyNotice:
+            'Privacy-by-Design: aggregates command counts, moderation volume, and XP totals only. Private Discord chat transcripts are never archived.',
+          summary: {
+            enabledBotsCount: modules.filter((m) => m.enabled).length,
+            totalCommands: usage.length,
+            totalModerationActions: periodModLogs.length,
+            totalTickets: tickets.length,
+            openTickets,
+            closedTickets,
+            averageTicketRating,
+            trackedMembers: topMembers.length,
+            activeWorkflows: workflows.filter((w) => w.enabled).length,
+          },
+          commandsByBot: Array.from(byBotMap.entries())
+            .map(([botId, count]) => ({ botId, count }))
+            .sort((a, b) => b.count - a.count),
+          moderationByAction: Array.from(modActionMap.entries())
+            .map(([action, count]) => ({ action, count }))
+            .sort((a, b) => b.count - a.count),
+          dailyCommands: Array.from(dailyMap.entries()).map(([date, count]) => ({ date, count })),
+          topMembers,
+          timestamp: new Date().toISOString(),
+        };
+
+        res.json(payload);
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  // 3. Dedicated Per-Server AI Personality & Fallback Settings
+  router.put(
+    '/servers/:guildId/ai-settings',
+    requireAuth,
+    requireGuildAccess,
+    async (req: AuthenticatedRequest, res, next) => {
+      const parsed = aiSettingsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid AI settings payload',
+          details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+
+      try {
+        const guild = req.authorizedGuild!;
+        const updated = await botConfigStore.upsertGuildModule({
+          guildId: guild.guildId,
+          guildName: guild.name,
+          botId: 'cardoso-ai',
+          enabled: parsed.data.enabled,
+          config: {
+            personality: parsed.data.personality,
+            memoryRetentionDays: parsed.data.memoryRetentionDays,
+            fallbackToOllama: parsed.data.fallbackToOllama,
+          },
+          updatedByUserId: req.authUser!.id,
+        });
+
+        res.json({
+          guildId: guild.guildId,
+          module: updated,
+        });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  // 4. Filterable Tenant-Isolated Moderation Logs Viewer
+  router.get(
+    '/servers/:guildId/moderation-logs',
+    requireAuth,
+    requireGuildAccess,
+    async (req: AuthenticatedRequest, res, next) => {
+      const actionRaw =
+        typeof req.query.action === 'string' ? req.query.action.toUpperCase() : 'ALL';
+      const parsedFilter = moderationActionFilterSchema.safeParse(actionRaw);
+      if (!parsedFilter.success) {
+        res.status(400).json({ error: 'Invalid moderation action filter.' });
+        return;
+      }
+
+      try {
+        const guild = req.authorizedGuild!;
+        const allLogs = await featureStore.listModerationLogs(guild.guildId, undefined, 100);
+        const filtered =
+          parsedFilter.data === 'ALL'
+            ? allLogs
+            : allLogs.filter((entry) => entry.action === parsedFilter.data);
+
+        res.json({
+          guildId: guild.guildId,
+          total: filtered.length,
+          logs: filtered,
+        });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  // 5. Controlled Data Retention & Deletion — Purge Server Moderation Logs
+  router.delete(
+    '/servers/:guildId/moderation-logs',
+    requireAuth,
+    requireGuildAccess,
+    async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const guild = req.authorizedGuild!;
+        const deletedCount = await featureStore.purgeModerationLogs(guild.guildId);
+        res.json({
+          guildId: guild.guildId,
+          deletedCount,
+          message: `Deleted ${deletedCount} moderation log record(s) for ${guild.name}.`,
+        });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  return router;
+}
