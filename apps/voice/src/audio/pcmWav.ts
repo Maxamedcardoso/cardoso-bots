@@ -1,8 +1,37 @@
 /**
  * Pure TypeScript audio converter:
- * Downmixes Discord's 48kHz 16-bit signed LE stereo PCM into 16kHz 16-bit mono RIFF/WAVE
- * expected directly by Whisper.cpp — zero native compilation required on Windows.
+ * Trims leading/trailing silence, applies gentle mic gain normalization, and downmixes
+ * Discord's 48kHz 16-bit signed LE stereo PCM into 16kHz 16-bit mono RIFF/WAVE
+ * expected directly by Whisper — shrinking upload size and cutting STT latency.
  */
+export function trimPcm48kStereoSilence(pcm48kStereo: Buffer, thresholdRms = 140): Buffer {
+  // 20ms frame at 48kHz stereo 16-bit = 960 * 4 = 3840 bytes
+  const frameBytes = 3840;
+  const frameCount = Math.floor(pcm48kStereo.length / frameBytes);
+  if (frameCount <= 6) return pcm48kStereo;
+
+  let firstActive = -1;
+  let lastActive = -1;
+
+  for (let f = 0; f < frameCount; f++) {
+    const start = f * frameBytes;
+    const slice = pcm48kStereo.subarray(start, start + frameBytes);
+    if (computePcm16Rms(slice) >= thresholdRms) {
+      if (firstActive === -1) firstActive = f;
+      lastActive = f;
+    }
+  }
+
+  if (firstActive === -1 || lastActive === -1) {
+    return pcm48kStereo;
+  }
+
+  // Keep 3 frames (60ms) of breathing room on both ends so consonants are never clipped
+  const startFrame = Math.max(0, firstActive - 3);
+  const endFrame = Math.min(frameCount, lastActive + 4);
+  return pcm48kStereo.subarray(startFrame * frameBytes, endFrame * frameBytes);
+}
+
 export function pcm48kStereoToWav16kMono(pcm48kStereo: Buffer): Buffer {
   // 48kHz stereo 16-bit = 4 bytes per stereo frame (2 bytes L + 2 bytes R)
   const totalStereoFrames = Math.floor(pcm48kStereo.length / 4);

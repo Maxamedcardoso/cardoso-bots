@@ -1,12 +1,25 @@
 import type { CentralAiEngine } from '@cardoso/ai';
 import { createLogger, type StructuredLogger } from '@cardoso/database';
 import type { AiLanguageCode, AiPersonalityId } from '@cardoso/shared';
-import { pcm48kStereoToWav16kMono } from '../audio/pcmWav.js';
+import { pcm48kStereoToWav16kMono, trimPcm48kStereoSilence } from '../audio/pcmWav.js';
 import {
   isNoiseOrHallucinationTranscript,
   type SpeechToTextAdapter,
 } from '../stt/whisperAdapter.js';
 import type { TextToSpeechAdapter } from '../tts/piperAdapter.js';
+
+function splitIntoSpokenChunks(reply: string): string[] {
+  const cleaned = reply.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+  const sentences = cleaned
+    .split(/(?<=[.!?؟])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (sentences.length <= 1) return [cleaned];
+  // Cap at 3 concise chunks for fast pipelined voice synthesis
+  if (sentences.length <= 3) return sentences;
+  return [sentences[0]!, sentences[1]!, sentences.slice(2).join(' ')];
+}
 
 export interface VoicePlaybackSink {
   playWav(wavBuffer: Buffer): Promise<void>;
@@ -233,7 +246,8 @@ export class VoiceSessionManager {
     session.lastActivityAt = new Date().toISOString();
 
     try {
-      const wavBuffer = pcm48kStereoToWav16kMono(input.pcm48kStereo);
+      const trimmedPcm = trimPcm48kStereoSilence(input.pcm48kStereo);
+      const wavBuffer = pcm48kStereoToWav16kMono(trimmedPcm);
       const stt = await this.transcribeWithFallback(wavBuffer);
       const transcript = stt.transcript.trim();
 
@@ -250,8 +264,8 @@ export class VoiceSessionManager {
           : '';
 
       const extraSystemInstruction = [
-        'LIVE VOICE CALL MODE: Understand minor speech-to-text transcription typos gracefully (especially Somali, Arabic, and accented English).',
-        'Answer immediately, accurately, and naturally in 1–2 short spoken sentences with zero markdown symbols or emojis so TTS sounds crisp and fast.',
+        'FAST LIVE VOICE CALL MODE (like ChatGPT Voice): Understand minor speech-to-text transcription typos gracefully (especially Somali, Arabic, and English).',
+        'Reply like two real friends talking fast — ONE ultra-crisp, warm, intelligent spoken sentence (5–16 words unless they ask for a detailed explanation). Zero markdown symbols, zero bullet lists, zero emojis.',
         recentContext,
       ]
         .filter(Boolean)
@@ -271,11 +285,22 @@ export class VoiceSessionManager {
         session.recentTurns.shift();
       }
 
-      const tts = await this.synthesizeWithFallback(ai.reply);
+      // Sentence-level parallel pipelined TTS: synthesize chunks concurrently and play chunk 1 the instant it arrives!
+      const chunks = splitIntoSpokenChunks(ai.reply);
+      const ttsPromises = chunks.map((chunk) => this.synthesizeWithFallback(chunk));
+
+      let ttsEngine = 'unknown';
+      let audioBytesPlayed = 0;
+
       session.speaking = true;
       try {
-        if (session.sink) {
-          await session.sink.playWav(tts.wavBuffer);
+        for (const ttsPromise of ttsPromises) {
+          const tts = await ttsPromise;
+          ttsEngine = tts.engine;
+          audioBytesPlayed += tts.wavBuffer.length;
+          if (session.sink && session.speaking) {
+            await session.sink.playWav(tts.wavBuffer);
+          }
         }
       } finally {
         session.speaking = false;
@@ -286,8 +311,8 @@ export class VoiceSessionManager {
         reply: ai.reply,
         detectedLanguage: ai.detectedLanguage,
         providerName: ai.providerName,
-        ttsEngine: tts.engine,
-        audioBytesPlayed: tts.wavBuffer.length,
+        ttsEngine,
+        audioBytesPlayed,
         storedRecording: false,
       };
     } finally {

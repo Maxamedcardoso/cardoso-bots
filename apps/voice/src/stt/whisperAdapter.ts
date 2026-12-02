@@ -47,12 +47,12 @@ const MULTILINGUAL_SOMALI_WHISPER_PROMPT =
   'Asc, Assalamu calaykum, wcs, sidee tahay, walaal, saaxiib, alx, iwaran, kawaran, maxaa cusub, mahadsanid, Cardoso, Soomaali, waxaan rabaa, ii sheeg, maxay tahay, fadlan, haye, fiican, Hello, English, السلام عليكم';
 
 /**
- * Free-tier Groq Whisper Speech-to-Text adapter (`whisper-large-v3`).
- * Full 32-layer decoder gives dramatically stronger Somali, Arabic, and English accuracy
- * with ZERO local RAM spike and strictly in-memory transmission (never writes audio to disk).
+ * Free-tier Groq Whisper Speech-to-Text adapter (`whisper-large-v3-turbo`).
+ * Combines ultra-low latency with Somali/Arabic/English vocabulary prompting
+ * and strictly in-memory transmission (never writes audio to disk).
  */
 export class GroqWhisperSttAdapter implements SpeechToTextAdapter {
-  public readonly name = 'groq-whisper-large-v3';
+  public readonly name = 'groq-whisper-large-v3-turbo';
   private readonly apiKey: string;
   private readonly baseUrl: string;
   private readonly model: string;
@@ -66,8 +66,8 @@ export class GroqWhisperSttAdapter implements SpeechToTextAdapter {
   }) {
     this.apiKey = options.apiKey?.trim() ?? '';
     this.baseUrl = (options.baseUrl?.trim() || 'https://api.groq.com/openai/v1').replace(/\/$/, '');
-    this.model = options.model?.trim() || 'whisper-large-v3';
-    this.timeoutMs = options.timeoutMs ?? 20_000;
+    this.model = options.model?.trim() || 'whisper-large-v3-turbo';
+    this.timeoutMs = options.timeoutMs ?? 15_000;
   }
 
   isConfigured(): boolean {

@@ -24,6 +24,8 @@ export interface DiscordVoiceJoinParams {
   textChannelId: string;
   adapterCreator: DiscordGatewayAdapterCreator;
   autoListen?: boolean;
+  /** Keep voice call purely voice-first without spamming text chat on every turn (default: false) */
+  postTranscriptsToChat?: boolean;
   onReplyText?: (text: string) => Promise<void>;
 }
 
@@ -160,7 +162,7 @@ export class DiscordVoiceBridge {
       const opusStream = connection.receiver.subscribe(userId, {
         end: {
           behavior: EndBehaviorType.AfterSilence,
-          duration: 1050,
+          duration: 550,
         },
       });
 
@@ -217,7 +219,7 @@ export class DiscordVoiceBridge {
                 lang: turn.detectedLanguage,
                 ttsEngine: turn.ttsEngine,
               });
-              if (params.onReplyText) {
+              if (params.postTranscriptsToChat && params.onReplyText) {
                 await params.onReplyText(`🎙️ <@${userId}>: _${turn.transcript}_\n💬 ${turn.reply}`);
               }
             }

@@ -104,17 +104,30 @@ export class ModularBotRegistry {
             modelPath: process.env.WHISPER_MODEL_PATH,
           }),
         ],
-        ttsAdapters: [
-          new GroqOrpheusTtsAdapter({
-            apiKey: process.env.GROQ_API_KEY,
-            baseUrl: process.env.GROQ_BASE_URL,
-          }),
-          new PiperTtsAdapter({
-            binaryPath: process.env.PIPER_TTS_PATH,
-            voiceModelPath: process.env.PIPER_VOICE_MODEL_PATH,
-          }),
-          new WindowsSapiTtsAdapter(),
-        ],
+        ttsAdapters:
+          process.env.VOICE_FAST_LOCAL_TTS?.trim().toLowerCase() === 'true'
+            ? [
+                new PiperTtsAdapter({
+                  binaryPath: process.env.PIPER_TTS_PATH,
+                  voiceModelPath: process.env.PIPER_VOICE_MODEL_PATH,
+                }),
+                new WindowsSapiTtsAdapter(),
+                new GroqOrpheusTtsAdapter({
+                  apiKey: process.env.GROQ_API_KEY,
+                  baseUrl: process.env.GROQ_BASE_URL,
+                }),
+              ]
+            : [
+                new GroqOrpheusTtsAdapter({
+                  apiKey: process.env.GROQ_API_KEY,
+                  baseUrl: process.env.GROQ_BASE_URL,
+                }),
+                new PiperTtsAdapter({
+                  binaryPath: process.env.PIPER_TTS_PATH,
+                  voiceModelPath: process.env.PIPER_VOICE_MODEL_PATH,
+                }),
+                new WindowsSapiTtsAdapter(),
+              ],
         logger: deps.logger,
       });
     this.musicManager =
