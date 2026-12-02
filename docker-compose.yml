@@ -1,0 +1,113 @@
+# =============================================================================
+# CARDOSO BOTS — Production Docker Compose Stack (v1.0.0)
+# =============================================================================
+# Core stack (PostgreSQL + Web/API + Discord Bot Engine):
+#   docker compose up -d --build
+#
+# With Nginx TLS Reverse Proxy (after placing certs in ./docker/certs/):
+#   docker compose --profile tls up -d --build
+#
+# With optional standalone Voice Diagnostics Worker:
+#   docker compose --profile voice up -d --build
+# =============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cardoso-prod-postgres
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cardoso}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-cardoso_bots}
+    volumes:
+      - cardoso_prod_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cardoso} -d ${POSTGRES_DB:-cardoso_bots}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cardoso-prod-api-web
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      PORT: 4000
+      SERVE_WEB_DIST: "true"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cardoso}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-cardoso_bots}?schema=public
+    ports:
+      - "${PUBLIC_HTTP_PORT:-4000}:4000"
+    volumes:
+      - cardoso_shared_data:/app/apps/api/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  bot:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.bot
+    container_name: cardoso-prod-bot
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      BOT_DATA_DIR: /app/apps/api/data
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cardoso}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-cardoso_bots}?schema=public
+    volumes:
+      - cardoso_shared_data:/app/apps/api/data
+
+  voice:
+    profiles: ["voice"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.voice
+    container_name: cardoso-prod-voice
+    restart: unless-stopped
+    mem_limit: 512m
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+
+  nginx:
+    profiles: ["tls"]
+    image: nginx:1.27-alpine
+    container_name: cardoso-prod-nginx
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on:
+      api-web:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/certs:/etc/nginx/certs:ro
+      - cardoso_certbot_www:/var/www/certbot:ro
+
+volumes:
+  cardoso_prod_pgdata:
+  cardoso_shared_data:
+  cardoso_certbot_www:

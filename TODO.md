@@ -55,7 +55,7 @@
 - [x] Build dedicated Admin Dashboard UI (`/admin`) with 5 live tabs and strict client+server access guard
 - [x] Verify 7-workspace build/typecheck, 51/51 automated tests, live API smoke test, and update `DEVELOPMENT_STATUS.md`
 
-## Phase 8 — Testing & Production Deployment (Next)
-- [ ] Full end-to-end verification and security hardening review
-- [ ] Create Dockerfiles, `docker-compose.yml`, and Nginx TLS configuration
-- [ ] Complete production deployment and operations documentation
+## Phase 8 — Testing & Production Deployment (Complete — v1.0.0)
+- [x] Full end-to-end verification (`52/52` tests), automated security audit (`scripts/security-audit.mjs`, `12/12` checks), and live `NODE_ENV=production` SPA+API smoke test
+- [x] Create multi-stage non-root Dockerfiles (`Dockerfile`, `docker/Dockerfile.bot`, `docker/Dockerfile.voice`), `docker-compose.yml`, `docker/nginx.conf`, `.dockerignore`, and `render.yaml` Render.com Blueprint
+- [x] Complete production deployment and operations documentation (`docs/DEPLOYMENT.md`) and release `v1.0.0`

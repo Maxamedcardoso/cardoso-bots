@@ -27,8 +27,8 @@ export function createPlatformRouter({
     const payload: PlatformStatusResponse = {
       brand: 'CARDOSO BOTS',
       tagline: 'Intelligence That Brings Communities Together.',
-      version: '0.7.0',
-      currentPhase: 7,
+      version: '1.0.0',
+      currentPhase: 8,
       environment: config.nodeEnv,
       apiStatus: 'online',
       totalBotsCataloged: CARDOSO_BOTS.length,
@@ -42,7 +42,7 @@ export function createPlatformRouter({
 
   router.get('/engine', (_req, res) => {
     const payload: PlatformEngineStatusResponse = {
-      phase: 7,
+      phase: 8,
       storageEngine,
       databaseUrlConfigured: Boolean(config.databaseUrl),
       discordBotTokenConfigured: config.discordBotTokenConfigured,

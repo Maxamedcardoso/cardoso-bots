@@ -46,11 +46,12 @@ async function bootstrap() {
     startBackgroundJobs: true,
   });
 
-  const server = app.listen(config.port, '127.0.0.1', () => {
+  const server = app.listen(config.port, config.host, () => {
     logger.info('CARDOSO BOTS API server started', {
-      url: `http://127.0.0.1:${config.port}`,
+      url: `http://${config.host}:${config.port}`,
       environment: config.nodeEnv,
       storageEngine: botConfigStore.engine,
+      serveWebDist: config.serveWebDist,
     });
   });
 

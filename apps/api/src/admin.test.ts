@@ -112,7 +112,7 @@ describe('CARDOSO BOTS Phase 7 Admin Dashboard & Strict RBAC API', () => {
     // 4. Admin Overview returns real global totals & 10-bot adoption
     const overview = await adminAgent.get('/api/admin/overview');
     expect(overview.status).toBe(200);
-    expect(overview.body.phase).toBe(7);
+    expect(overview.body.phase).toBe(8);
     expect(overview.body.totals.usersCount).toBe(2);
     expect(overview.body.totals.adminUsersCount).toBe(1);
     expect(overview.body.totals.serversCount).toBe(1);

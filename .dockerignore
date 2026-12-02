@@ -1,0 +1,26 @@
+# Dependencies & VCS
+node_modules/
+.git/
+.gitignore
+
+# Secrets & runtime state (NEVER include in Docker images)
+.env
+.env.*
+!.env.example
+docker/certs/
+apps/api/data/
+apps/bot/data/
+logs/
+*.log
+npm-debug.log*
+
+# Build & test artifacts
+**/dist/
+**/.vite/
+coverage/
+*.tsbuildinfo
+
+# Editor & OS files
+.vscode/
+.DS_Store
+Thumbs.db

@@ -203,3 +203,16 @@ Only verified `ADMIN` accounts can access `/admin` and `/api/admin/*`. Standard 
    ```
 3. **Sign in at `http://127.0.0.1:5173/login`** with that email — an amber **Admin** button automatically appears in the top Navbar!
 4. **Open `http://127.0.0.1:5173/admin`** to monitor all users, manage roles, revoke sessions, oversee all connected Discord servers & 10-bot adoption, inspect live AI/Voice/RAM system health, and review redacted security audit logs & support inquiries.
+
+## 11. Production Deployment — Render.com & Docker Compose (Phase 8 — v1.0.0)
+
+CARDOSO BOTS v1.0.0 is ready for cloud and self-hosted production deployment:
+
+```powershell
+# Run automated security audit before deploying
+npm run audit:security
+```
+
+- **Render.com Free Blueprint Deploy:** Push to GitHub and connect [`render.yaml`](../render.yaml) in Render Dashboard.
+- **Self-Hosted Docker Compose + Nginx TLS:** Run `docker compose up -d --build` (and `--profile tls` once TLS certificates are placed in `docker/certs/`).
+- Follow the complete step-by-step instructions, Neon/Supabase free PostgreSQL setup, and backup runbook in **[docs/DEPLOYMENT.md](./DEPLOYMENT.md)**.

@@ -8,9 +8,9 @@ CARDOSO BOTS is a premium, futuristic, global Discord Bot Ecosystem designed so 
 
 ## Current Build Phase
 
-- **Active Phase:** Phase 7 — Admin Dashboard & RBAC Monitoring *(Complete & Verified — 7 / 8 Phases Done)*
-- **Next Phase:** Phase 8 — Full Testing, Security Audit & Production Deployment (Dockerfiles, `docker-compose.yml`, Nginx TLS reverse proxy, and operations runbooks)
-- See [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md) for verified progress and test results.
+- **Release:** **v1.0.0 — Production Ready** *(All 8 / 8 Phases Complete & Verified — 52/52 Tests + 12/12 Security Audit)*
+- **Deployment:** Ready for **Render.com** (`render.yaml` Blueprint) and self-hosted **Docker Compose + Nginx TLS** (`docker-compose.yml`).
+- See [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md) for verified progress and [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) for deployment steps.
 
 ---
 
@@ -76,5 +76,6 @@ npm run dev:web
 - [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md) — Live phase tracker & verified test status
 - [TODO.md](./TODO.md) — Structured roadmap checklist across Phases 1–8
 - [docs/GETTING_STARTED.md](./docs/GETTING_STARTED.md) — Windows 8GB RAM setup guide
+- [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) — Render.com Blueprint & Docker Compose + Nginx TLS deployment guide
 - [docs/FREE_FIRST_GUIDE.md](./docs/FREE_FIRST_GUIDE.md) — Free software, free tiers, honest limits, and optional paid paths
 - [docs/SECURITY_AND_PRIVACY.md](./docs/SECURITY_AND_PRIVACY.md) — Security baseline, tenant isolation, and Voice consent policy

@@ -1,0 +1,100 @@
+# =============================================================================
+# CARDOSO BOTS — Render.com Production Blueprint (render.yaml)
+# =============================================================================
+# Deploy in 3 steps:
+#   1. Push this repository to GitHub (never commit .env!).
+#   2. In Render Dashboard -> New -> Blueprint -> Connect your GitHub repository.
+#   3. Fill in the secret env vars prompted by Render (ADMIN_EMAILS, Discord, AI, DATABASE_URL).
+#
+# Honest Render.com Free Tier Notes:
+#   - Free Web Services include automatic HTTPS, custom domains, and 512MB RAM,
+#     but spin down after 15 minutes of inactivity (~30-60s cold start on wake)
+#     and have an ephemeral local filesystem.
+#   - To keep accounts, dashboards, and bot settings permanent on Free Tier,
+#     add a free external PostgreSQL DATABASE_URL (e.g. Neon.tech or Supabase.com)
+#     and run `npm run db:push` once against that DATABASE_URL.
+#   - For 24/7 Discord Bot Gateway uptime (persistent WebSocket), uncomment the
+#     optional `cardoso-bots-bot` worker below (Render paid starter plan) OR
+#     self-host the bot container with `docker compose up -d bot` on a VPS/PC.
+# =============================================================================
+
+services:
+  - type: web
+    name: cardoso-bots-web
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: SERVE_WEB_DIST
+        value: "true"
+      - key: LOG_LEVEL
+        value: info
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: SESSION_TTL_DAYS
+        value: "7"
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: WEB_BASE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DISCORD_CLIENT_ID
+        sync: false
+      - key: DISCORD_CLIENT_SECRET
+        sync: false
+      - key: DISCORD_REDIRECT_URI
+        sync: false
+      - key: DISCORD_BOT_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+
+  # ---------------------------------------------------------------------------
+  # Optional 24/7 Discord Bot Worker (Requires Render paid Starter plan because
+  # Render Free Tier does not include Background Workers; alternatively run
+  # `docker compose up -d bot` on any VPS or home server).
+  # ---------------------------------------------------------------------------
+  # - type: worker
+  #   name: cardoso-bots-bot
+  #   runtime: docker
+  #   dockerfilePath: ./docker/Dockerfile.bot
+  #   dockerContext: .
+  #   plan: starter
+  #   region: frankfurt
+  #   autoDeploy: true
+  #   envVars:
+  #     - key: NODE_ENV
+  #       value: production
+  #     - key: LOG_LEVEL
+  #       value: info
+  #     - key: DATABASE_URL
+  #       sync: false
+  #     - key: DISCORD_BOT_TOKEN
+  #       sync: false
+  #     - key: DISCORD_ENABLE_PRIVILEGED_INTENTS
+  #       value: "true"
+  #     - key: GEMINI_API_KEY
+  #       sync: false
+  #     - key: GROQ_API_KEY
+  #       sync: false
+  #     - key: GROQ_MODEL
+  #       value: openai/gpt-oss-20b

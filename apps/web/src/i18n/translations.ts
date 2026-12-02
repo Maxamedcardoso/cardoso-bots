@@ -77,7 +77,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       signOut: 'Sign Out',
     },
     hero: {
-      badge: 'Phase 7 Admin & Customer Dashboards Live · All 10 Bots Active',
+      badge: 'v1.0.0 Production Ready · All 8 Phases & 10 Modular Bots Live',
       titleLine1: 'Intelligence That Brings',
       titleLine2: 'Communities Together.',
       subtitle:
@@ -144,7 +144,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       signOut: 'Ka Bax',
     },
     hero: {
-      badge: 'Marxaladda 7aad (Admin & Customer Dashboards) Waa Diyaar',
+      badge: 'v1.0.0 Waa Diyaar (Dhammaan 8-da Marxaladood & 10/10 Bots)',
       titleLine1: 'Garaad Isku Keena',
       titleLine2: 'Bulshooyinka Caalamka.',
       subtitle:
@@ -211,7 +211,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       signOut: 'خروج',
     },
     hero: {
-      badge: 'المرحلة 7 (لوحة الإدارة ولوحة العملاء وجميع البوتات الـ 10) جاهزة',
+      badge: 'الإصدار 1.0.0 جاهز للإنتاج · جميع المراحل الـ 8 والـ 10 بوتات نشطة',
       titleLine1: 'ذكاء يجمع',
       titleLine2: 'المجتمعات معاً.',
       subtitle:

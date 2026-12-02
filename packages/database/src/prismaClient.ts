@@ -50,12 +50,13 @@ export async function probePostgresConnection(databaseUrl?: string): Promise<{
   }
 
   // Fast TCP reachability check (<10ms on localhost) avoids spawning Prisma's Rust engine
-  // when PostgreSQL is stopped on an 8GB RAM laptop.
+  // when PostgreSQL is stopped on an 8GB RAM laptop, while allowing up to 4s for remote cloud DBs (Neon/Supabase/Render).
   try {
     const parsed = new URL(effectiveUrl);
     const host = parsed.hostname || '127.0.0.1';
     const port = Number(parsed.port || 5432);
-    const reachable = await isTcpPortReachable(host, port, 450);
+    const isLocalHost = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+    const reachable = await isTcpPortReachable(host, port, isLocalHost ? 450 : 4000);
     if (!reachable) {
       return {
         connected: false,

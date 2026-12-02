@@ -8,7 +8,8 @@ export function createHealthRouter(storageEngine: StorageEngineKind = 'local-fil
     res.json({
       status: 'ok',
       service: 'cardoso-bots-api',
-      phase: 7,
+      version: '1.0.0',
+      phase: 8,
       storageEngine,
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),

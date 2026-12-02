@@ -1,8 +1,9 @@
 # CARDOSO BOTS — Development Status
 
 **Last Updated:** 2026-12-02  
-**Current Phase:** Phase 7 — Admin Dashboard & RBAC Monitoring  
-**Overall Progress:** 7 / 8 Phases Complete
+**Release Version:** **v1.0.0 — Production Ready**  
+**Current Phase:** Phase 8 — Full Testing, Security Audit & Production Deployment  
+**Overall Progress:** **8 / 8 Phases Complete (100%)**
 
 ---
 
@@ -16,39 +17,47 @@
 | **Phase 4** | Core Bots & Free-First Central AI Engine | **Completed & Verified** | Verified Free-First Gemini/Groq/Ollama AI Engine, Somali/Arabic/English detection, and 7 core modular bots |
 | **Phase 5** | Voice AI Pipeline & Authorized Music | **Completed & Verified** | Verified DAVE E2EE voice bridge, Groq Whisper STT, neural/local TTS, open `/join`, copyright-compliant Music |
 | **Phase 6** | Customer Dashboard & CARDOSO ANALYTICS | **Completed & Verified** | Verified all 10/10 bots active, tenant-isolated `/dashboard` UI & `/api/dashboard/*` APIs, controlled log deletion |
-| **Phase 7** | Admin Dashboard & RBAC Monitoring | **Completed & Verified** | Verified strict `ADMIN` RBAC (`401`/`403` isolation), `/admin` UI & `/api/admin/*` APIs, user/role/session controls, 10-bot fleet monitoring, redacted audit logs, 7-workspace build/typecheck, 51/51 tests, and live smoke test |
-| **Phase 8** | Full Testing, Security Audit & Docker/Nginx Deployment | **Next (Awaiting Approval)** | Do not start until Phase 7 is reviewed & approved |
+| **Phase 7** | Admin Dashboard & RBAC Monitoring | **Completed & Verified** | Verified strict `ADMIN` RBAC (`401`/`403` isolation), `/admin` UI & `/api/admin/*` APIs, user/role/session controls, 10-bot fleet monitoring & redacted audit logs |
+| **Phase 8** | Full Testing, Security Audit & Production Deployment | **Completed & Verified** | Verified `12/12` automated security audit, Render.com Blueprint (`render.yaml`), multi-stage non-root Dockerfiles, `docker-compose.yml`, Nginx TLS 1.2/1.3 proxy, `52/52` automated tests, and live `NODE_ENV=production` SPA+API smoke test |
 
 ---
 
-## Phase 7 Deliverables Completed
+## Phase 8 Deliverables Completed (v1.0.0)
 
-1. **Strict Role-Based Access Control (`ADMIN` vs `USER`)**
-   - Explicit operator promotion via `ADMIN_EMAILS` in `.env` (never hardcoded passwords or backdoors).
-   - Every `/api/admin/*` route is protected by `requireAuth` + `requireRole('ADMIN')`; standard `USER` accounts unconditionally receive `403 Forbidden`.
-   - Last-admin self-lockout guard prevents accidentally demoting the final remaining platform administrator.
-2. **Admin Control Center API (`apps/api/src/routes/admin.ts`)**
-   - `GET /api/admin/overview` — Real platform-wide KPIs (users, admins, active sessions, connected Discord servers, enabled bot modules, 30d commands, moderation actions, open tickets, support inquiries) and 10-bot adoption breakdown.
-   - `GET /api/admin/users`, `PATCH /api/admin/users/:userId/role`, `DELETE /api/admin/users/:userId/sessions` — Full account listing (strictly excluding password hashes and encrypted OAuth tokens), role management, and instant cross-device session revocation.
-   - `GET /api/admin/servers` — Fleet-wide Discord server & 10-bot presence monitoring.
-   - `GET /api/admin/system` — Real-time Node RAM/uptime telemetry, Free-First AI provider health (`Gemini`, `Groq`, `Ollama`), Voice toolchain readiness (`FFmpeg`, `Whisper.cpp`, `Piper`), and background job status.
-   - `GET /api/admin/logs` — Secret-redacted security/RBAC/error audit events (`FileFeatureDataStore.recordAuditEvent()`) plus live customer support inquiries inbox.
-3. **Dedicated Admin Dashboard UI (`apps/web/src/pages/AdminPage.tsx`)**
-   - Accessible at `/admin` (Navbar displays the `Admin` badge ONLY for verified `ADMIN` accounts).
-   - Displays a strict `Access Denied` shield for standard customers and provides 5 real-data tabs for admins (*Platform Overview*, *Users & RBAC*, *Servers & Bots*, *AI, Voice & System Health*, *Security & Support Logs*).
+1. **Production Web + API Runtime Hardening (`apps/api`)**
+   - Reads cloud-injected `PORT` (`Render.com`) and binds `0.0.0.0` in production.
+   - Auto-detects `RENDER_EXTERNAL_URL` for `WEB_BASE_URL`, `CORS_ORIGIN`, and `DISCORD_REDIRECT_URI` when not manually overridden.
+   - Enables `app.set('trust proxy', 1)` behind Render/Nginx reverse proxies and strict Helmet Content Security Policy (CSP).
+   - Serves compiled React SPA (`apps/web/dist`) with client-side SPA fallback on non-`/api/*` routes (`SERVE_WEB_DIST=true`).
+   - Remote PostgreSQL reachability check tuned (`4000ms` for cloud DBs like Neon/Supabase vs `<10ms` localhost fast-fail).
+2. **Render.com Blueprint & Containerized Deployment Stack**
+   - [`render.yaml`](./render.yaml) — Official Render.com Infrastructure-as-Code Blueprint (`cardoso-bots-web` free Docker web service with `/api/health` check, auto-generated `SESSION_SECRET`, plus documented optional `cardoso-bots-bot` worker).
+   - [`Dockerfile`](./Dockerfile) — Multi-stage non-root (`USER node`) production Web + API image on `node:22-bookworm-slim` with built-in HTTP `HEALTHCHECK`.
+   - [`docker/Dockerfile.bot`](./docker/Dockerfile.bot) & [`docker/Dockerfile.voice`](./docker/Dockerfile.voice) — Multi-stage non-root bot and voice worker images bundled with `ffmpeg` for Voice AI (DAVE E2EE) and Authorized Music.
+   - [`docker-compose.yml`](./docker-compose.yml) — Full production stack (PostgreSQL 16 + `api-web` + `bot` + optional `tls` Nginx profile + optional `voice` profile) with zero hardcoded passwords.
+   - [`docker/nginx.conf`](./docker/nginx.conf) — Production TLS 1.2/1.3 reverse proxy with HTTP→HTTPS redirect, HSTS, security headers, gzip, and API edge rate limiting.
+   - [`.dockerignore`](./.dockerignore) & [`.gitignore`](./.gitignore) — Strictly protect `.env`, runtime `data/`, and TLS keys (`docker/certs/`).
+3. **Automated Security Audit & Operations Documentation**
+   - [`scripts/security-audit.mjs`](./scripts/security-audit.mjs) (`npm run audit:security`) — 12 automated security, secret-scan, RBAC, privacy, and container checks across 142 source/config files.
+   - [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) — Step-by-step Render.com Free Deploy guide, Neon/Supabase PostgreSQL setup, Docker Compose + Nginx TLS guide, backup/restore runbook, and security checklist.
 
 ---
 
-## Phase 7 Verification Evidence (2026-12-02)
+## Phase 8 Final Verification Evidence (2026-12-02)
 
-- `npm run build` — **Passed** across all 7 workspaces (`shared`, `database`, `ai`, `voice`, `api`, `bot`, `web` bundle `106.38 kB` gzip)
+- `npm run audit:security` — **12 / 12 Passed** (scanned 142 source/config files, zero hardcoded secrets)
+- `npm run db:validate` — **Passed** (`packages/database/prisma/schema.prisma` valid)
+- `npm run build` — **Passed** across all 7 workspaces (`shared`, `database`, `ai`, `voice`, `api`, `bot`, `web` bundle `106.46 kB` gzip)
 - `npm run typecheck` — **Passed** with zero TypeScript errors across all 7 workspaces
-- Automated Test Suites — **51 / 51 Passed**:
+- Automated Test Suites — **52 / 52 Passed**:
   - `@cardoso/shared` (`vitest run`) — **3 / 3 Passed**
-  - `@cardoso/database` (`vitest run`) — **6 / 6 Passed** (includes redacted security audit log & Phase 7 global rollups)
+  - `@cardoso/database` (`vitest run`) — **6 / 6 Passed**
   - `@cardoso/ai` (`vitest run`) — **5 / 5 Passed**
   - `@cardoso/voice` (`vitest run`) — **3 / 3 Passed**
   - `@cardoso/bot` (`vitest run`) — **6 / 6 Passed**
-  - `@cardoso/api` (`vitest run` + `supertest`) — **17 / 17 Passed** (includes full `admin.test.ts` verifying `401`/`403`/`200` RBAC, last-admin guard, session revocation & redacted logs)
-  - `@cardoso/web` (`vitest run` + React Testing Library) — **11 / 11 Passed** (includes `USER` Access Denied + `ADMIN` Control Center role promotion)
-- Live API Smoke Test (`node apps/api/dist/index.js` on isolated port `4099`) — **Passed** (`HEALTH=ok PHASE=7`, `ADMIN_AUTH_GUARD=401`)
+  - `@cardoso/web` (`vitest run` + React Testing Library) — **11 / 11 Passed**
+  - `@cardoso/api` (`vitest run` + `supertest`) — **18 / 18 Passed** (includes production `SESSION_SECRET` guard, Helmet CSP, and compiled SPA serving)
+- Live Production Smoke Test (`NODE_ENV=production SERVE_WEB_DIST=true node apps/api/dist/index.js` on port `4099`) — **Passed**:
+  - `GET /api/health` → `200` (`status: ok`, `version: 1.0.0`, `phase: 8`, `x-powered-by` removed, Helmet CSP active)
+  - `GET /`, `GET /dashboard`, `GET /admin` → `200` (compiled React SPA served cleanly)
+  - `GET /api/admin/overview` → `401` (strict RBAC guard active)

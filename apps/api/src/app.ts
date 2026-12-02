@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -87,7 +89,24 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   const app = express();
 
   app.disable('x-powered-by');
-  app.use(helmet());
+  if (config.nodeEnv === 'production') {
+    // Required behind Render.com / Nginx reverse proxies for Secure cookies & accurate rate-limit IPs
+    app.set('trust proxy', 1);
+  }
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+          imgSrc: ["'self'", 'data:', 'https://cdn.discordapp.com'],
+          connectSrc: ["'self'"],
+        },
+      },
+    })
+  );
 
   const allowedOrigins = config.corsOrigin
     .split(',')
@@ -187,6 +206,20 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   app.use('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found' });
   });
+
+  // Production / Render single-service mode: serve compiled React SPA (apps/web/dist) on non-API routes
+  const indexHtmlPath = path.join(config.webDistDir, 'index.html');
+  if (config.serveWebDist && fs.existsSync(indexHtmlPath)) {
+    app.use(
+      express.static(config.webDistDir, {
+        index: false,
+        maxAge: '1h',
+      })
+    );
+    app.get('*', (_req, res) => {
+      res.sendFile(indexHtmlPath);
+    });
+  }
 
   app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
     const status = err.message.includes('CORS') ? 403 : 500;

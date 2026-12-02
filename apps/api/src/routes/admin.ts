@@ -101,7 +101,7 @@ export function createAdminRouter({
       }
 
       const payload: AdminOverviewResponse = {
-        phase: 7,
+        phase: 8,
         storageEngine: botConfigStore.engine,
         totals: {
           usersCount: users.length,
@@ -336,7 +336,7 @@ export function createAdminRouter({
       const toMb = (bytes: number) => Math.round((bytes / (1024 * 1024)) * 10) / 10;
 
       const payload: AdminSystemDiagnosticsResponse = {
-        phase: 7,
+        phase: 8,
         storageEngine: botConfigStore.engine,
         nodeVersion: process.version,
         platform: process.platform,

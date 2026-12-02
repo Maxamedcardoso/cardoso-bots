@@ -23,12 +23,15 @@ describe('CARDOSO BOTS Phase 1 API', () => {
     await fs.rm(tempDataDir, { recursive: true, force: true });
   });
 
-  it('GET /api/health returns healthy Phase 7 status', async () => {
+  it('GET /api/health returns healthy Phase 8 v1.0.0 status', async () => {
     const response = await request(app).get('/api/health');
     expect(response.status).toBe(200);
     expect(response.body.status).toBe('ok');
     expect(response.body.service).toBe('cardoso-bots-api');
-    expect(response.body.phase).toBe(7);
+    expect(response.body.version).toBe('1.0.0');
+    expect(response.body.phase).toBe(8);
+    expect(response.headers['x-powered-by']).toBeUndefined();
+    expect(response.headers['content-security-policy']).toContain("default-src 'self'");
   });
 
   it('GET /api/bots returns all 10 bots and supports category & search filters', async () => {
@@ -60,7 +63,7 @@ describe('CARDOSO BOTS Phase 1 API', () => {
     const res = await request(app).get('/api/platform/status');
     expect(res.status).toBe(200);
     expect(res.body.brand).toBe('CARDOSO BOTS');
-    expect(res.body.currentPhase).toBe(7);
+    expect(res.body.currentPhase).toBe(8);
     expect(res.body.phases).toHaveLength(8);
     expect(res.body.freeFirstMatrix.length).toBeGreaterThanOrEqual(5);
   });
@@ -99,5 +102,47 @@ describe('CARDOSO BOTS Phase 1 API', () => {
     const savedLog = await fs.readFile(path.join(tempDataDir, 'support-inquiries.jsonl'), 'utf8');
     expect(savedLog).toContain(validRes.body.referenceId);
     expect(savedLog).toContain('mohamed@example.com');
+  });
+
+  it('enforces strong SESSION_SECRET in production and serves compiled SPA fallback when enabled', async () => {
+    expect(() =>
+      createApp({
+        nodeEnv: 'production',
+        sessionSecret: 'too-short-secret',
+        supportDataDir: tempDataDir,
+        authDataDir: tempDataDir,
+      })
+    ).toThrow(/SESSION_SECRET must be at least 32 characters/);
+
+    const fakeWebDist = path.join(tempDataDir, 'web-dist');
+    await fs.mkdir(fakeWebDist, { recursive: true });
+    await fs.writeFile(
+      path.join(fakeWebDist, 'index.html'),
+      '<!doctype html><html><body><div id="root">CARDOSO SPA</div></body></html>',
+      'utf8'
+    );
+
+    const prodApp = createApp({
+      nodeEnv: 'production',
+      sessionSecret: 'a'.repeat(64),
+      serveWebDist: true,
+      webDistDir: fakeWebDist,
+      supportDataDir: tempDataDir,
+      authDataDir: tempDataDir,
+      botDataDir: tempDataDir,
+      disableRateLimit: true,
+    });
+
+    const spaRoot = await request(prodApp).get('/');
+    expect(spaRoot.status).toBe(200);
+    expect(spaRoot.text).toContain('CARDOSO SPA');
+
+    const spaDashboard = await request(prodApp).get('/dashboard');
+    expect(spaDashboard.status).toBe(200);
+    expect(spaDashboard.text).toContain('CARDOSO SPA');
+
+    const apiMissing = await request(prodApp).get('/api/does-not-exist');
+    expect(apiMissing.status).toBe(404);
+    expect(apiMissing.body.error).toBe('API endpoint not found');
   });
 });

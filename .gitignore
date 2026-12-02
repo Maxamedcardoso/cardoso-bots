@@ -15,6 +15,7 @@ build/
 .env.development.local
 .env.test.local
 .env.production.local
+docker/certs/
 
 # Local runtime data & logs
 apps/api/data/
