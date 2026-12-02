@@ -271,6 +271,31 @@ export class VoiceSessionManager {
   }
 
   /**
+   * Speaks a short direct phrase (e.g. welcome greeting on /join) through TTS -> Discord voice sink.
+   * Also opens Discord's duplex UDP receive pipe immediately after VoiceConnectionStatus.Ready.
+   */
+  async speakDirectPhrase(guildId: string, phrase: string): Promise<boolean> {
+    const session = this.sessions.get(guildId);
+    if (!session || !session.sink) return false;
+    try {
+      const tts = await this.synthesizeWithFallback(phrase);
+      session.speaking = true;
+      try {
+        await session.sink.playWav(tts.wavBuffer);
+      } finally {
+        session.speaking = false;
+      }
+      return true;
+    } catch (error) {
+      this.logger.warn('Direct voice phrase skipped', {
+        guildId,
+        reason: error instanceof Error ? error.message : 'TTS unavailable',
+      });
+      return false;
+    }
+  }
+
+  /**
    * Direct text-to-voice turn (`/voice ask`) testing Central AI Engine -> TTS -> Discord Voice Playback
    * without requiring microphone Whisper capture first.
    */

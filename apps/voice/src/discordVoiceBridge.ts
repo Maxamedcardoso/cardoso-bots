@@ -56,6 +56,40 @@ export class DiscordVoiceBridge {
     });
     connection.subscribe(player);
 
+    player.on('error', (error) => {
+      this.logger.warn('Discord voice audio player error', {
+        guildId: params.guildId,
+        reason: error.message,
+      });
+    });
+
+    connection.on('error', (error) => {
+      this.logger.warn('Discord voice connection error', {
+        guildId: params.guildId,
+        reason: error.message,
+      });
+    });
+
+    // Wait for Discord Voice UDP + DAVE E2EE handshake to reach Ready state
+    try {
+      await entersState(connection, VoiceConnectionStatus.Ready, 20_000);
+      this.logger.info('Discord Voice connection Ready (DAVE E2EE handshake complete)', {
+        guildId: params.guildId,
+        voiceChannelId: params.voiceChannelId,
+      });
+    } catch (error) {
+      try {
+        connection.destroy();
+      } catch {
+        // Ignore
+      }
+      throw new Error(
+        `Unable to complete Discord Voice handshake within 20s: ${
+          error instanceof Error ? error.message : 'timeout'
+        }`
+      );
+    }
+
     // Graceful reconnect / disconnect recovery
     connection.on(VoiceConnectionStatus.Disconnected, async () => {
       try {
@@ -73,13 +107,13 @@ export class DiscordVoiceBridge {
 
     const sink: VoicePlaybackSink = {
       playWav: async (wavBuffer: Buffer) => {
-        // Pure-TS WAV -> 48kHz stereo PCM allows StreamType.Raw playback via opusscript (ZERO FFmpeg required!)
+        // Pure-TS WAV -> 48kHz stereo PCM allows StreamType.Raw playback via opusscript
         const rawPcm48k = wavToPcm48kStereo(wavBuffer);
         const resource = rawPcm48k
-          ? createAudioResource(Readable.from(rawPcm48k), {
+          ? createAudioResource(Readable.from([rawPcm48k]), {
               inputType: StreamType.Raw,
             })
-          : createAudioResource(Readable.from(wavBuffer), {
+          : createAudioResource(Readable.from([wavBuffer]), {
               inputType: StreamType.Arbitrary,
             });
         player.play(resource);
@@ -108,6 +142,7 @@ export class DiscordVoiceBridge {
     });
 
     // Attach single-speaker receiver gated strictly by explicit consent, listeningPermitted, and noise gate
+    const activeSubscriptions = new Set<string>();
     connection.receiver.speaking.on('start', (userId: string) => {
       const current = this.manager.getSession(params.guildId);
       if (
@@ -115,15 +150,17 @@ export class DiscordVoiceBridge {
         !current.listeningPermitted ||
         current.muted ||
         current.speaking ||
-        current.activeSpeakerUserId
+        current.activeSpeakerUserId ||
+        activeSubscriptions.has(userId)
       ) {
         return;
       }
 
+      activeSubscriptions.add(userId);
       const opusStream = connection.receiver.subscribe(userId, {
         end: {
           behavior: EndBehaviorType.AfterSilence,
-          duration: 750,
+          duration: 850,
         },
       });
 
@@ -143,17 +180,29 @@ export class DiscordVoiceBridge {
         }
       });
 
-      opusStream.on('end', () => {
-        decoder.delete();
-        if (totalBytes < 96000) {
-          // Ignore tiny mic clicks / breath blips (<0.5s)
+      const cleanupAndProcess = () => {
+        activeSubscriptions.delete(userId);
+        try {
+          decoder.delete();
+        } catch {
+          // Already deleted
+        }
+        if (totalBytes < 38400) {
+          // Ignore tiny mic clicks (<0.20s) while keeping short words like "Asc"
           return;
         }
         const combinedPcm = Buffer.concat(pcmChunks);
-        if (computePcm16Rms(combinedPcm) < 280) {
-          // Ignore quiet background static / room noise so bot never speaks unprompted
+        const rms = computePcm16Rms(combinedPcm);
+        if (rms < 120) {
+          // Ignore silent room static so bot never speaks unprompted
           return;
         }
+        this.logger.info('Captured Discord voice utterance', {
+          guildId: params.guildId,
+          userId,
+          bytes: totalBytes,
+          rms: Math.round(rms),
+        });
         void this.manager
           .processSpokenTurn({
             guildId: params.guildId,
@@ -161,18 +210,58 @@ export class DiscordVoiceBridge {
             pcm48kStereo: combinedPcm,
           })
           .then(async (turn) => {
-            if (turn && params.onReplyText) {
-              await params.onReplyText(`🎙️ <@${userId}>: _${turn.transcript}_\n💬 ${turn.reply}`);
+            if (turn) {
+              this.logger.info('Completed Discord voice turn', {
+                guildId: params.guildId,
+                userId,
+                lang: turn.detectedLanguage,
+                ttsEngine: turn.ttsEngine,
+              });
+              if (params.onReplyText) {
+                await params.onReplyText(`🎙️ <@${userId}>: _${turn.transcript}_\n💬 ${turn.reply}`);
+              }
             }
           })
           .catch((error) => {
             this.logger.warn('Voice turn processing failed', {
               guildId: params.guildId,
-              error,
+              reason: error instanceof Error ? error.message : String(error),
             });
           });
+      };
+
+      opusStream.once('end', cleanupAndProcess);
+      opusStream.once('error', (err) => {
+        activeSubscriptions.delete(userId);
+        try {
+          decoder.delete();
+        } catch {
+          // Ignore
+        }
+        this.logger.warn('Discord opus receive stream error', {
+          guildId: params.guildId,
+          reason: err.message,
+        });
       });
     });
+
+    // Transmit a short greeting (or 200ms silence fallback) right after Ready so Discord
+    // opens the full-duplex UDP receive stream and everyone hears CARDOSO join!
+    void (async () => {
+      const spoke = params.autoListen
+        ? await this.manager.speakDirectPhrase(params.guildId, 'Assalamu calaykum! Cardoso is ready.')
+        : false;
+      if (!spoke) {
+        try {
+          const silence = createAudioResource(Readable.from([Buffer.alloc(38400)]), {
+            inputType: StreamType.Raw,
+          });
+          player.play(silence);
+        } catch {
+          // Best-effort UDP receive opener
+        }
+      }
+    })();
 
     return { consentNotice };
   }
