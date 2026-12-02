@@ -200,6 +200,12 @@ export class ModularBotRegistry {
   async dispatchCommand(interaction: CommandInteractionLike): Promise<void> {
     const startedAt = Date.now();
     const cmdName = interaction.commandName.toLowerCase();
+    const isEphemeralCommand =
+      cmdName === 'cardoso' || cmdName === 'mod' || cmdName === 'analytics';
+
+    // Acknowledge Discord immediately (<200ms) before any disk, DB, or AI I/O
+    // so Discord never hits its strict 3-second "The application did not respond" timeout.
+    await interaction.deferReply(isEphemeralCommand);
 
     if (cmdName === 'cardoso') {
       await this.handleCoreCommand(interaction);

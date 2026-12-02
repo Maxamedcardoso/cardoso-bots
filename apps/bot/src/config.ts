@@ -22,6 +22,10 @@ export interface BotRuntimeConfig {
 
 export function loadBotConfig(overrides: Partial<BotRuntimeConfig> = {}): BotRuntimeConfig {
   const defaultSharedDataDir = path.resolve(currentDir, '../../api/data');
+  const envBotDataDir = process.env.BOT_DATA_DIR?.trim() ?? '';
+  const resolvedBotDataDir =
+    overrides.botDataDir ||
+    (envBotDataDir && envBotDataDir !== './data' ? envBotDataDir : defaultSharedDataDir);
   const rawLogLevel = (overrides.logLevel ?? process.env.LOG_LEVEL ?? 'info').toLowerCase();
   const logLevel: LogLevel =
     rawLogLevel === 'debug' || rawLogLevel === 'warn' || rawLogLevel === 'error'
@@ -38,6 +42,6 @@ export function loadBotConfig(overrides: Partial<BotRuntimeConfig> = {}): BotRun
       overrides.enablePrivilegedIntents ??
       process.env.DISCORD_ENABLE_PRIVILEGED_INTENTS?.trim().toLowerCase() === 'true',
     databaseUrl: overrides.databaseUrl ?? process.env.DATABASE_URL?.trim() ?? '',
-    botDataDir: overrides.botDataDir ?? process.env.BOT_DATA_DIR?.trim() ?? defaultSharedDataDir,
+    botDataDir: resolvedBotDataDir,
   };
 }

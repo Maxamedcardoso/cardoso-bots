@@ -350,11 +350,19 @@ export class CardosoBotEngine {
           guildId: interaction.guildId,
           error,
         });
-        if (!interaction.replied && !interaction.deferred) {
-          await interaction.reply({
-            content: 'An internal error occurred while executing that command. Please try again.',
-            ephemeral: true,
-          });
+        try {
+          if (interaction.deferred && !interaction.replied) {
+            await interaction.editReply({
+              content: 'An internal error occurred while executing that command. Please try again.',
+            });
+          } else if (!interaction.replied && !interaction.deferred) {
+            await interaction.reply({
+              content: 'An internal error occurred while executing that command. Please try again.',
+              ephemeral: true,
+            });
+          }
+        } catch {
+          // Interaction token already expired or already acknowledged
         }
       }
     });
