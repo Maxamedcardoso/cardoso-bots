@@ -45,3 +45,106 @@ export function pcm48kStereoToWav16kMono(pcm48kStereo: Buffer): Buffer {
 
   return wav;
 }
+
+/**
+ * Computes Root-Mean-Square (RMS) loudness of 16-bit signed LE PCM audio (0..32768).
+ * Used to ignore silent mic packets, keyboard clicks, and room static before STT.
+ */
+export function computePcm16Rms(pcm16Le: Buffer): number {
+  const sampleCount = Math.floor(pcm16Le.length / 2);
+  if (sampleCount === 0) return 0;
+
+  let sumSquares = 0;
+  for (let i = 0; i < sampleCount; i++) {
+    const s = pcm16Le.readInt16LE(i * 2);
+    sumSquares += s * s;
+  }
+  return Math.sqrt(sumSquares / sampleCount);
+}
+
+/**
+ * Pure TypeScript RIFF/WAVE -> 48kHz 16-bit signed LE stereo PCM converter.
+ * Enables direct @discordjs/voice StreamType.Raw playback via opusscript
+ * with ZERO FFmpeg requirement on Windows.
+ */
+export function wavToPcm48kStereo(wavBuffer: Buffer): Buffer | null {
+  if (
+    wavBuffer.length < 44 ||
+    wavBuffer.toString('ascii', 0, 4) !== 'RIFF' ||
+    wavBuffer.toString('ascii', 8, 12) !== 'WAVE'
+  ) {
+    return null;
+  }
+
+  let audioFormat = 0;
+  let numChannels = 0;
+  let sampleRate = 0;
+  let bitsPerSample = 0;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  let offset = 12;
+  while (offset + 8 <= wavBuffer.length) {
+    const chunkId = wavBuffer.toString('ascii', offset, offset + 4);
+    const chunkSize = wavBuffer.readUInt32LE(offset + 4);
+    const chunkBodyStart = offset + 8;
+
+    if (chunkId === 'fmt ' && chunkSize >= 16 && chunkBodyStart + 16 <= wavBuffer.length) {
+      audioFormat = wavBuffer.readUInt16LE(chunkBodyStart);
+      numChannels = wavBuffer.readUInt16LE(chunkBodyStart + 2);
+      sampleRate = wavBuffer.readUInt32LE(chunkBodyStart + 4);
+      bitsPerSample = wavBuffer.readUInt16LE(chunkBodyStart + 14);
+    } else if (chunkId === 'data') {
+      dataOffset = chunkBodyStart;
+      dataSize = Math.min(chunkSize, wavBuffer.length - chunkBodyStart);
+      break;
+    }
+
+    offset = chunkBodyStart + chunkSize + (chunkSize % 2);
+  }
+
+  if (
+    audioFormat !== 1 ||
+    bitsPerSample !== 16 ||
+    (numChannels !== 1 && numChannels !== 2) ||
+    sampleRate <= 0 ||
+    dataOffset < 0 ||
+    dataSize <= 0
+  ) {
+    return null;
+  }
+
+  const bytesPerInFrame = numChannels * 2;
+  const inFrames = Math.floor(dataSize / bytesPerInFrame);
+  if (inFrames === 0) return null;
+
+  const targetRate = 48000;
+  const outFrames = Math.max(1, Math.round((inFrames * targetRate) / sampleRate));
+  const out = Buffer.alloc(outFrames * 4);
+
+  const readSample = (frameIdx: number, channelIdx: number): number => {
+    const clampedFrame = Math.min(inFrames - 1, Math.max(0, frameIdx));
+    const ch = numChannels === 1 ? 0 : channelIdx;
+    return wavBuffer.readInt16LE(dataOffset + clampedFrame * bytesPerInFrame + ch * 2);
+  };
+
+  for (let i = 0; i < outFrames; i++) {
+    const srcPos = (i * sampleRate) / targetRate;
+    const idx0 = Math.floor(srcPos);
+    const idx1 = Math.min(inFrames - 1, idx0 + 1);
+    const frac = srcPos - idx0;
+
+    const l0 = readSample(idx0, 0);
+    const l1 = readSample(idx1, 0);
+    const left = Math.max(-32768, Math.min(32767, Math.round(l0 + (l1 - l0) * frac)));
+
+    const r0 = readSample(idx0, 1);
+    const r1 = readSample(idx1, 1);
+    const right = Math.max(-32768, Math.min(32767, Math.round(r0 + (r1 - r0) * frac)));
+
+    out.writeInt16LE(left, i * 4);
+    out.writeInt16LE(right, i * 4 + 2);
+  }
+
+  return out;
+}

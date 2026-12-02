@@ -2,7 +2,10 @@ import type { CentralAiEngine } from '@cardoso/ai';
 import { createLogger, type StructuredLogger } from '@cardoso/database';
 import type { AiLanguageCode, AiPersonalityId } from '@cardoso/shared';
 import { pcm48kStereoToWav16kMono } from '../audio/pcmWav.js';
-import type { SpeechToTextAdapter } from '../stt/whisperAdapter.js';
+import {
+  isNoiseOrHallucinationTranscript,
+  type SpeechToTextAdapter,
+} from '../stt/whisperAdapter.js';
 import type { TextToSpeechAdapter } from '../tts/piperAdapter.js';
 
 export interface VoicePlaybackSink {
@@ -38,7 +41,8 @@ export interface VoiceTurnResult {
 
 export interface VoiceSessionManagerOptions {
   aiEngine: CentralAiEngine;
-  sttAdapter: SpeechToTextAdapter;
+  sttAdapter?: SpeechToTextAdapter;
+  sttAdapters?: SpeechToTextAdapter[];
   ttsAdapters: TextToSpeechAdapter[];
   logger?: StructuredLogger;
 }
@@ -46,13 +50,19 @@ export interface VoiceSessionManagerOptions {
 export class VoiceSessionManager {
   private readonly sessions = new Map<string, GuildVoiceSessionState>();
   private readonly aiEngine: CentralAiEngine;
-  private readonly sttAdapter: SpeechToTextAdapter;
+  private readonly sttAdapters: SpeechToTextAdapter[];
   private readonly ttsAdapters: TextToSpeechAdapter[];
+  private readonly adapterCooldownUntil = new Map<string, number>();
   private readonly logger: StructuredLogger;
 
   constructor(options: VoiceSessionManagerOptions) {
     this.aiEngine = options.aiEngine;
-    this.sttAdapter = options.sttAdapter;
+    this.sttAdapters =
+      options.sttAdapters && options.sttAdapters.length > 0
+        ? options.sttAdapters
+        : options.sttAdapter
+          ? [options.sttAdapter]
+          : [];
     this.ttsAdapters = options.ttsAdapters;
     this.logger = options.logger ?? createLogger('cardoso-voice-pipeline');
   }
@@ -69,26 +79,29 @@ export class VoiceSessionManager {
   }
 
   /**
-   * Joins a voice channel in idle/consent-safe mode (listeningPermitted: false until explicitly enabled).
+   * Joins a voice channel with a visible consent notice.
+   * Defaults to listeningPermitted: false unless `autoListen: true` is explicitly passed via `/join`.
    */
   joinSession(input: {
     guildId: string;
     voiceChannelId: string;
     textChannelId: string;
     sink?: VoicePlaybackSink;
+    autoListen?: boolean;
   }): { session: Omit<GuildVoiceSessionState, 'sink'>; consentNotice: string } {
     const existing = this.sessions.get(input.guildId);
     if (existing) {
       existing.sink?.destroy();
     }
 
+    const listeningNow = Boolean(input.autoListen);
     const now = new Date().toISOString();
     const state: GuildVoiceSessionState = {
       guildId: input.guildId,
       voiceChannelId: input.voiceChannelId,
       textChannelId: input.textChannelId,
       consentAnnounced: true,
-      listeningPermitted: false, // Never secretly listens upon join
+      listeningPermitted: listeningNow,
       muted: false,
       storeAudioRecordings: false,
       activeSpeakerUserId: null,
@@ -102,16 +115,23 @@ export class VoiceSessionManager {
     this.logger.info('Voice AI joined channel with visible consent notice', {
       guildId: input.guildId,
       voiceChannelId: input.voiceChannelId,
-      listeningPermitted: false,
+      listeningPermitted: listeningNow,
     });
 
-    const consentNotice = [
-      `🎙️ **CARDOSO VOICE AI — Consent & Privacy Notice**`,
-      `• Joined <#${input.voiceChannelId}> in **Single-Speaker MVP Mode**.`,
-      `• **Listening is currently OFF.** A moderator must explicitly run \`/voice listen enabled:true\` to permit speech capture.`,
-      `• **Zero Secret Recording:** Voice audio is processed transiently in memory only and is **never saved to disk by default**.`,
-      `• Instant controls: \`/voice stop\` (halt speech), \`/voice mute\` (pause listening), \`/voice leave\` (disconnect).`,
-    ].join('\n');
+    const consentNotice = listeningNow
+      ? [
+          `🎙️ **CARDOSO VOICE AI — Live in <#${input.voiceChannelId}>**`,
+          `• **Listening is ACTIVE** — anyone in the call can speak clearly and CARDOSO will reply in voice!`,
+          `• **Zero Secret Recording:** Audio is processed transiently in memory only and **never saved**.`,
+          `• Instant controls for everyone: \`/voice mute\` (pause), \`/voice stop\` (stop talking), \`/leave\` (exit call).`,
+        ].join('\n')
+      : [
+          `🎙️ **CARDOSO VOICE AI — Consent & Privacy Notice**`,
+          `• Joined <#${input.voiceChannelId}> in **Single-Speaker MVP Mode**.`,
+          `• **Listening is currently OFF.** A moderator must explicitly run \`/voice listen enabled:true\` to permit speech capture.`,
+          `• **Zero Secret Recording:** Voice audio is processed transiently in memory only and is **never saved to disk by default**.`,
+          `• Instant controls: \`/voice stop\` (halt speech), \`/voice mute\` (pause listening), \`/voice leave\` (disconnect).`,
+        ].join('\n');
 
     return {
       session: this.getSession(input.guildId)!,
@@ -190,6 +210,11 @@ export class VoiceSessionManager {
       );
     }
 
+    // Never interrupt itself or process echo while currently speaking
+    if (session.speaking) {
+      return null;
+    }
+
     // Single-speaker MVP turn lock: ignore overlapping speakers cleanly until current turn completes
     if (session.activeSpeakerUserId && session.activeSpeakerUserId !== input.userId) {
       this.logger.debug('Ignoring overlapping speaker in single-speaker MVP mode', {
@@ -205,10 +230,10 @@ export class VoiceSessionManager {
 
     try {
       const wavBuffer = pcm48kStereoToWav16kMono(input.pcm48kStereo);
-      const stt = await this.sttAdapter.transcribeWav(wavBuffer);
+      const stt = await this.transcribeWithFallback(wavBuffer);
       const transcript = stt.transcript.trim();
 
-      if (!transcript) {
+      if (!transcript || isNoiseOrHallucinationTranscript(transcript)) {
         return null;
       }
 
@@ -302,19 +327,60 @@ export class VoiceSessionManager {
     };
   }
 
+  private async transcribeWithFallback(
+    wavBuffer: Buffer
+  ): Promise<{ transcript: string; engine: string }> {
+    const configured = this.sttAdapters.filter((a) => a.isConfigured());
+    if (configured.length === 0) {
+      throw new Error(
+        'No STT engine configured. Set GROQ_API_KEY (free Whisper Turbo) or WHISPER_CPP_PATH + WHISPER_MODEL_PATH in .env.'
+      );
+    }
+
+    const now = Date.now();
+    const healthy = configured.filter((a) => (this.adapterCooldownUntil.get(`stt:${a.name}`) ?? 0) <= now);
+    const ordered = healthy.length > 0 ? healthy : configured;
+
+    const errors: string[] = [];
+    for (const adapter of ordered) {
+      try {
+        const res = await adapter.transcribeWav(wavBuffer);
+        this.adapterCooldownUntil.delete(`stt:${adapter.name}`);
+        return { transcript: res.transcript, engine: res.engine };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'error';
+        if (/(HTTP 400|HTTP 401|HTTP 403|HTTP 404)/i.test(msg)) {
+          this.adapterCooldownUntil.set(`stt:${adapter.name}`, Date.now() + 10 * 60_000);
+        }
+        errors.push(`${adapter.name}: ${msg}`);
+      }
+    }
+
+    throw new Error(`Speech-to-Text unavailable (${errors.join(' | ')})`);
+  }
+
   private async synthesizeWithFallback(text: string): Promise<{ wavBuffer: Buffer; engine: string }> {
     const configured = this.ttsAdapters.filter((a) => a.isConfigured());
     if (configured.length === 0) {
       throw new Error('No TTS engine configured. Set PIPER_TTS_PATH and PIPER_VOICE_MODEL_PATH in .env.');
     }
 
+    const now = Date.now();
+    const healthy = configured.filter((a) => (this.adapterCooldownUntil.get(`tts:${a.name}`) ?? 0) <= now);
+    const ordered = healthy.length > 0 ? healthy : configured;
+
     const errors: string[] = [];
-    for (const adapter of configured) {
+    for (const adapter of ordered) {
       try {
         const res = await adapter.synthesizeWav(text);
+        this.adapterCooldownUntil.delete(`tts:${adapter.name}`);
         return { wavBuffer: res.wavBuffer, engine: res.engine };
       } catch (err) {
-        errors.push(`${adapter.name}: ${err instanceof Error ? err.message : 'error'}`);
+        const msg = err instanceof Error ? err.message : 'error';
+        if (/(HTTP 400|HTTP 401|HTTP 403|HTTP 404)/i.test(msg)) {
+          this.adapterCooldownUntil.set(`tts:${adapter.name}`, Date.now() + 10 * 60_000);
+        }
+        errors.push(`${adapter.name}: ${msg}`);
       }
     }
 

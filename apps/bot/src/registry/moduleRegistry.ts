@@ -6,6 +6,8 @@ import type {
 } from '@cardoso/database';
 import {
   DiscordVoiceBridge,
+  GroqOrpheusTtsAdapter,
+  GroqWhisperSttAdapter,
   MusicQueueManager,
   PiperTtsAdapter,
   VoiceSessionManager,
@@ -92,11 +94,21 @@ export class ModularBotRegistry {
       deps.voiceManager ??
       new VoiceSessionManager({
         aiEngine: deps.aiEngine,
-        sttAdapter: new WhisperCppSttAdapter({
-          binaryPath: process.env.WHISPER_CPP_PATH,
-          modelPath: process.env.WHISPER_MODEL_PATH,
-        }),
+        sttAdapters: [
+          new GroqWhisperSttAdapter({
+            apiKey: process.env.GROQ_API_KEY,
+            baseUrl: process.env.GROQ_BASE_URL,
+          }),
+          new WhisperCppSttAdapter({
+            binaryPath: process.env.WHISPER_CPP_PATH,
+            modelPath: process.env.WHISPER_MODEL_PATH,
+          }),
+        ],
         ttsAdapters: [
+          new GroqOrpheusTtsAdapter({
+            apiKey: process.env.GROQ_API_KEY,
+            baseUrl: process.env.GROQ_BASE_URL,
+          }),
           new PiperTtsAdapter({
             binaryPath: process.env.PIPER_TTS_PATH,
             voiceModelPath: process.env.PIPER_VOICE_MODEL_PATH,

@@ -53,7 +53,8 @@ export interface CommandInteractionLike {
   }) => Promise<string>;
   joinCurrentVoiceChannel?: (
     bridge: DiscordVoiceBridge,
-    overrideChannelId?: string | null
+    overrideChannelId?: string | null,
+    autoListen?: boolean
   ) => Promise<{ voiceChannelId: string; consentNotice: string }>;
 }
 

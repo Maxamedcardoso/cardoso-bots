@@ -121,7 +121,7 @@ function adaptDiscordInteraction(
       await member.kick(reason);
       return 'Member kicked from server.';
     },
-    joinCurrentVoiceChannel: async (bridge, overrideChannelId) => {
+    joinCurrentVoiceChannel: async (bridge, overrideChannelId, autoListen) => {
       const guild = interaction.guild;
       if (!guild) {
         throw new Error('Voice commands must be run inside a Discord server.');
@@ -134,7 +134,7 @@ function adaptDiscordInteraction(
       }
 
       if (!targetChannelId) {
-        throw new Error('Join a Discord voice channel first or specify one in `/voice join channel:<#voice>`.');
+        throw new Error('Gal Voice Channel marka hore kadibna qor `/join`!');
       }
 
       const textChannel = interaction.channel;
@@ -143,6 +143,7 @@ function adaptDiscordInteraction(
         voiceChannelId: targetChannelId,
         textChannelId: interaction.channelId,
         adapterCreator: guild.voiceAdapterCreator,
+        autoListen,
         onReplyText: async (text) => {
           if (textChannel && 'send' in textChannel) {
             await textChannel.send(text);

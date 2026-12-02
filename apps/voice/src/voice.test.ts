@@ -2,10 +2,13 @@ import { CentralAiEngine, type AiProviderAdapter } from '@cardoso/ai';
 import { createLogger } from '@cardoso/database';
 import { describe, expect, it } from 'vitest';
 import {
+  computePcm16Rms,
+  isNoiseOrHallucinationTranscript,
   MusicQueueManager,
   pcm48kStereoToWav16kMono,
   validateAuthorizedAudioSource,
   VoiceSessionManager,
+  wavToPcm48kStereo,
   type SpeechToTextAdapter,
   type TextToSpeechAdapter,
   type VoicePlaybackSink,
@@ -37,9 +40,10 @@ function createTestAiEngine(): CentralAiEngine {
 }
 
 describe('@cardoso/voice Phase 5 Voice AI Pipeline & Copyright-Compliant Music', () => {
-  it('converts Discord 48kHz stereo PCM into a valid 16kHz mono RIFF/WAVE buffer', () => {
+  it('converts Discord 48kHz stereo PCM into a valid 16kHz mono RIFF/WAVE buffer and resamples WAV back to 48kHz PCM with noise filtering', () => {
     // 1 second of 48kHz stereo 16-bit PCM = 48000 * 4 bytes = 192000 bytes
     const pcm = Buffer.alloc(192000);
+    expect(computePcm16Rms(pcm)).toBe(0);
     const wav = pcm48kStereoToWav16kMono(pcm);
 
     expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
@@ -47,6 +51,16 @@ describe('@cardoso/voice Phase 5 Voice AI Pipeline & Copyright-Compliant Music',
     expect(wav.readUInt16LE(22)).toBe(1); // Mono
     expect(wav.readUInt32LE(24)).toBe(16000); // 16kHz
     expect(wav.length).toBe(44 + 16000 * 2);
+
+    // Pure-TS WAV -> 48kHz stereo PCM works with zero FFmpeg
+    const roundtripPcm = wavToPcm48kStereo(wav);
+    expect(roundtripPcm).not.toBeNull();
+    expect(roundtripPcm?.length).toBe(192000);
+
+    // Anti-hallucination filter blocks silence artifacts & accepts real speech
+    expect(isNoiseOrHallucinationTranscript('[BLANK_AUDIO]')).toBe(true);
+    expect(isNoiseOrHallucinationTranscript('Thank you for watching.')).toBe(true);
+    expect(isNoiseOrHallucinationTranscript('Asc walaal sidee tahay?')).toBe(false);
   });
 
   it('enforces visible consent, explicit listening permission, single-speaker pipeline, and stop/leave controls', async () => {

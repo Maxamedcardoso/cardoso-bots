@@ -15,6 +15,7 @@ import {
 import type { StructuredLogger } from '@cardoso/database';
 import type { DiscordGatewayAdapterCreator } from '@discordjs/voice';
 import OpusScript from 'opusscript';
+import { computePcm16Rms, wavToPcm48kStereo } from './audio/pcmWav.js';
 import type { VoicePlaybackSink, VoiceSessionManager } from './pipeline/voiceSessionManager.js';
 
 export interface DiscordVoiceJoinParams {
@@ -22,6 +23,7 @@ export interface DiscordVoiceJoinParams {
   voiceChannelId: string;
   textChannelId: string;
   adapterCreator: DiscordGatewayAdapterCreator;
+  autoListen?: boolean;
   onReplyText?: (text: string) => Promise<void>;
 }
 
@@ -71,9 +73,15 @@ export class DiscordVoiceBridge {
 
     const sink: VoicePlaybackSink = {
       playWav: async (wavBuffer: Buffer) => {
-        const resource = createAudioResource(Readable.from(wavBuffer), {
-          inputType: StreamType.Arbitrary,
-        });
+        // Pure-TS WAV -> 48kHz stereo PCM allows StreamType.Raw playback via opusscript (ZERO FFmpeg required!)
+        const rawPcm48k = wavToPcm48kStereo(wavBuffer);
+        const resource = rawPcm48k
+          ? createAudioResource(Readable.from(rawPcm48k), {
+              inputType: StreamType.Raw,
+            })
+          : createAudioResource(Readable.from(wavBuffer), {
+              inputType: StreamType.Arbitrary,
+            });
         player.play(resource);
         await entersState(player, AudioPlayerStatus.Playing, 5_000).catch(() => undefined);
         await entersState(player, AudioPlayerStatus.Idle, 60_000).catch(() => undefined);
@@ -96,19 +104,26 @@ export class DiscordVoiceBridge {
       voiceChannelId: params.voiceChannelId,
       textChannelId: params.textChannelId,
       sink,
+      autoListen: params.autoListen,
     });
 
-    // Attach single-speaker receiver gated strictly by explicit consent & listeningPermitted
+    // Attach single-speaker receiver gated strictly by explicit consent, listeningPermitted, and noise gate
     connection.receiver.speaking.on('start', (userId: string) => {
       const current = this.manager.getSession(params.guildId);
-      if (!current || !current.listeningPermitted || current.muted || current.activeSpeakerUserId) {
+      if (
+        !current ||
+        !current.listeningPermitted ||
+        current.muted ||
+        current.speaking ||
+        current.activeSpeakerUserId
+      ) {
         return;
       }
 
       const opusStream = connection.receiver.subscribe(userId, {
         end: {
           behavior: EndBehaviorType.AfterSilence,
-          duration: 1200,
+          duration: 750,
         },
       });
 
@@ -130,11 +145,15 @@ export class DiscordVoiceBridge {
 
       opusStream.on('end', () => {
         decoder.delete();
-        if (totalBytes < 48000) {
-          // Ignore tiny noise clicks (<0.25s)
+        if (totalBytes < 96000) {
+          // Ignore tiny mic clicks / breath blips (<0.5s)
           return;
         }
         const combinedPcm = Buffer.concat(pcmChunks);
+        if (computePcm16Rms(combinedPcm) < 280) {
+          // Ignore quiet background static / room noise so bot never speaks unprompted
+          return;
+        }
         void this.manager
           .processSpokenTurn({
             guildId: params.guildId,
@@ -143,9 +162,7 @@ export class DiscordVoiceBridge {
           })
           .then(async (turn) => {
             if (turn && params.onReplyText) {
-              await params.onReplyText(
-                `🎙️ <@${userId}>: _${turn.transcript}_\n🤖 **CARDOSO VOICE AI** (\`${turn.detectedLanguage}\` · \`${turn.providerName}\`): ${turn.reply}`
-              );
+              await params.onReplyText(`🎙️ <@${userId}>: _${turn.transcript}_\n💬 ${turn.reply}`);
             }
           })
           .catch((error) => {

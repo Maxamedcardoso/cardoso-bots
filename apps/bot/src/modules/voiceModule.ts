@@ -51,14 +51,80 @@ export function createVoiceModulePlugin(): BotModulePlugin {
     )
     .toJSON();
 
+  const joinCommand = new SlashCommandBuilder()
+    .setName('join')
+    .setDescription('Join your voice call so everyone can talk live with CARDOSO VOICE AI')
+    .addChannelOption((opt) =>
+      opt
+        .setName('channel')
+        .setDescription('Optional voice channel (defaults to your current voice call)')
+        .addChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice)
+        .setRequired(false)
+    )
+    .toJSON();
+
+  const leaveCommand = new SlashCommandBuilder()
+    .setName('leave')
+    .setDescription('Disconnect CARDOSO VOICE AI from the voice call cleanly')
+    .toJSON();
+
   return {
     id: definition.id,
     definition,
-    commandNames: ['voice'],
-    commandsJson: [command],
+    commandNames: ['voice', 'join', 'leave'],
+    commandsJson: [command, joinCommand, leaveCommand],
     async handleCommand(interaction, ctx) {
       const guildId = interaction.guildId!;
+      const cmd = interaction.commandName.toLowerCase();
       const sub = interaction.getSubcommand();
+
+      // Anyone in a voice call can invite CARDOSO directly via /join (with visible consent notice & zero recording storage)
+      if (cmd === 'join') {
+        const requestedChannelId = interaction.getChannelIdOption('channel');
+        if (interaction.joinCurrentVoiceChannel) {
+          try {
+            const joined = await interaction.joinCurrentVoiceChannel(
+              ctx.voiceBridge,
+              requestedChannelId,
+              true
+            );
+            await interaction.reply({
+              content: joined.consentNotice,
+              ephemeral: false,
+            });
+          } catch (error) {
+            await interaction.reply({
+              content:
+                error instanceof Error
+                  ? error.message
+                  : 'Gal Voice Channel marka hore kadibna qor `/join`!',
+              ephemeral: true,
+            });
+          }
+          return;
+        }
+
+        const channelId = requestedChannelId ?? 'voice-channel-default';
+        const { consentNotice } = ctx.voiceManager.joinSession({
+          guildId,
+          voiceChannelId: channelId,
+          textChannelId: interaction.channelId ?? 'text-default',
+          autoListen: true,
+        });
+        await interaction.reply({ content: consentNotice, ephemeral: false });
+        return;
+      }
+
+      if (cmd === 'leave') {
+        const left = ctx.voiceManager.leaveSession(guildId);
+        await interaction.reply({
+          content: left
+            ? '👋 **CARDOSO VOICE AI** wuu ka baxay call-ka!'
+            : 'CARDOSO VOICE AI hadda call kuma jiro.',
+          ephemeral: false,
+        });
+        return;
+      }
 
       if (sub === 'status') {
         const session = ctx.voiceManager.getSession(guildId);

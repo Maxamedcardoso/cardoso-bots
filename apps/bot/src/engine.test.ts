@@ -380,6 +380,27 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     await registry.dispatchCommand(vLeave.interaction);
     expect(vLeave.replies[0]?.content).toContain('disconnected cleanly');
 
+    // 3b. Open /join and /leave work for ANY regular server member (no Manage Server gate)
+    const openJoin = createFakeInteraction({
+      commandName: 'join',
+      guildId,
+      hasManageGuildPermission: false,
+      hasModerateMembersPermission: false,
+      channels: { channel: 'vc-open-1' },
+    });
+    await registry.dispatchCommand(openJoin.interaction);
+    expect(openJoin.replies[0]?.content).toContain('Listening is ACTIVE');
+    expect(openJoin.replies[0]?.content).toContain('Zero Secret Recording');
+
+    const openLeave = createFakeInteraction({
+      commandName: 'leave',
+      guildId,
+      hasManageGuildPermission: false,
+      hasModerateMembersPermission: false,
+    });
+    await registry.dispatchCommand(openLeave.interaction);
+    expect(openLeave.replies[0]?.content).toContain('ka baxay call-ka');
+
     // 4. Music rejects unauthorized scraping URL and accepts authorized public audio stream
     const badMusic = createFakeInteraction({
       commandName: 'music',
