@@ -17,6 +17,7 @@ import {
   Client,
   Events,
   GatewayIntentBits,
+  MessageFlags,
   PermissionFlagsBits,
   type ChatInputCommandInteraction,
   type TextBasedChannel,
@@ -65,7 +66,7 @@ function adaptDiscordInteraction(
     } else {
       await interaction.reply({
         content: payload.content,
-        ephemeral: payload.ephemeral ?? true,
+        ...(payload.ephemeral !== false ? { flags: MessageFlags.Ephemeral } : {}),
         ...(components ? { components } : {}),
       });
     }
@@ -92,7 +93,7 @@ function adaptDiscordInteraction(
     getRoleIdOption: (name: string) => interaction.options.getRole(name)?.id ?? null,
     deferReply: async (ephemeral = false) => {
       if (!interaction.deferred && !interaction.replied) {
-        await interaction.deferReply({ ephemeral });
+        await interaction.deferReply(ephemeral ? { flags: MessageFlags.Ephemeral } : {});
       }
     },
     reply: sendPayload,

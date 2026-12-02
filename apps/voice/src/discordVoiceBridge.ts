@@ -5,6 +5,7 @@ import {
   createAudioResource,
   EndBehaviorType,
   entersState,
+  getVoiceConnection,
   joinVoiceChannel,
   NoSubscriberBehavior,
   StreamType,
@@ -42,14 +43,90 @@ export class DiscordVoiceBridge {
     this.logger = logger;
   }
 
+  private async establishReadyConnection(params: DiscordVoiceJoinParams): Promise<VoiceConnection> {
+    // Always clean up any previous/stale session or ghost voice connection first
+    let hadExisting = false;
+    if (this.manager.hasActiveSession(params.guildId)) {
+      this.manager.leaveSession(params.guildId);
+      hadExisting = true;
+    }
+    const existingConn = getVoiceConnection(params.guildId);
+    if (existingConn) {
+      try {
+        existingConn.destroy();
+      } catch {
+        // Already destroyed
+      }
+      hadExisting = true;
+    }
+    if (hadExisting) {
+      await new Promise((r) => setTimeout(r, 350));
+    }
+
+    const attempts = [12_000, 15_000];
+    let lastError: unknown = null;
+
+    for (let attemptIdx = 0; attemptIdx < attempts.length; attemptIdx++) {
+      const timeoutMs = attempts[attemptIdx]!;
+      const connection: VoiceConnection = joinVoiceChannel({
+        channelId: params.voiceChannelId,
+        guildId: params.guildId,
+        adapterCreator: params.adapterCreator,
+        selfDeaf: false,
+        selfMute: false,
+      });
+
+      connection.on('stateChange', (oldState, newState) => {
+        this.logger.info('Discord Voice state transition', {
+          guildId: params.guildId,
+          from: oldState.status,
+          to: newState.status,
+          attempt: attemptIdx + 1,
+        });
+      });
+
+      connection.on('error', (error) => {
+        this.logger.warn('Discord voice connection error', {
+          guildId: params.guildId,
+          reason: error.message,
+        });
+      });
+
+      try {
+        await entersState(connection, VoiceConnectionStatus.Ready, timeoutMs);
+        this.logger.info('Discord Voice connection Ready (DAVE E2EE handshake complete)', {
+          guildId: params.guildId,
+          voiceChannelId: params.voiceChannelId,
+          attempt: attemptIdx + 1,
+        });
+        return connection;
+      } catch (error) {
+        lastError = error;
+        this.logger.warn('Discord Voice handshake attempt timed out, resetting connection', {
+          guildId: params.guildId,
+          attempt: attemptIdx + 1,
+          status: connection.state.status,
+        });
+        try {
+          connection.destroy();
+        } catch {
+          // Ignore
+        }
+        if (attemptIdx < attempts.length - 1) {
+          await new Promise((r) => setTimeout(r, 600));
+        }
+      }
+    }
+
+    throw new Error(
+      `Voice call handshake failed after retry (check internet/UDP firewall and try /join again): ${
+        lastError instanceof Error ? lastError.message : 'timeout'
+      }`
+    );
+  }
+
   async connectVoiceAi(params: DiscordVoiceJoinParams): Promise<{ consentNotice: string }> {
-    const connection: VoiceConnection = joinVoiceChannel({
-      channelId: params.voiceChannelId,
-      guildId: params.guildId,
-      adapterCreator: params.adapterCreator,
-      selfDeaf: false,
-      selfMute: false,
-    });
+    const connection = await this.establishReadyConnection(params);
 
     const player: AudioPlayer = createAudioPlayer({
       behaviors: {
@@ -64,33 +141,6 @@ export class DiscordVoiceBridge {
         reason: error.message,
       });
     });
-
-    connection.on('error', (error) => {
-      this.logger.warn('Discord voice connection error', {
-        guildId: params.guildId,
-        reason: error.message,
-      });
-    });
-
-    // Wait for Discord Voice UDP + DAVE E2EE handshake to reach Ready state
-    try {
-      await entersState(connection, VoiceConnectionStatus.Ready, 20_000);
-      this.logger.info('Discord Voice connection Ready (DAVE E2EE handshake complete)', {
-        guildId: params.guildId,
-        voiceChannelId: params.voiceChannelId,
-      });
-    } catch (error) {
-      try {
-        connection.destroy();
-      } catch {
-        // Ignore
-      }
-      throw new Error(
-        `Unable to complete Discord Voice handshake within 20s: ${
-          error instanceof Error ? error.message : 'timeout'
-        }`
-      );
-    }
 
     // Graceful reconnect / disconnect recovery
     connection.on(VoiceConnectionStatus.Disconnected, async () => {
