@@ -1,4 +1,4 @@
-import { normalizePersonality, type CentralAiEngine } from '@cardoso/ai';
+import type { CentralAiEngine } from '@cardoso/ai';
 import type {
   BotConfigStore,
   FileFeatureDataStore,
@@ -28,14 +28,6 @@ export function buildCoreEngineCommandJson(): RESTPostAPIChatInputApplicationCom
   return new SlashCommandBuilder()
     .setName('cardoso')
     .setDescription('CARDOSO BOTS Central Engine controls and modular status')
-    .addSubcommand((sub) =>
-      sub
-        .setName('ask')
-        .setDescription('Chat directly with CARDOSO AI in Somali, English, or Arabic')
-        .addStringOption((opt) =>
-          opt.setName('message').setDescription('Your message or question').setRequired(true)
-        )
-    )
     .addSubcommand((sub) =>
       sub.setName('ping').setDescription('Verify live responsiveness of the CARDOSO Central Engine')
     )
@@ -209,9 +201,7 @@ export class ModularBotRegistry {
     const startedAt = Date.now();
     const cmdName = interaction.commandName.toLowerCase();
     const isEphemeralCommand =
-      (cmdName === 'cardoso' && interaction.getSubcommand() !== 'ask') ||
-      cmdName === 'mod' ||
-      cmdName === 'analytics';
+      cmdName === 'cardoso' || cmdName === 'mod' || cmdName === 'analytics';
 
     // Acknowledge Discord immediately (<200ms) before any disk, DB, or AI I/O
     // so Discord never hits its strict 3-second "The application did not respond" timeout.
@@ -305,54 +295,6 @@ export class ModularBotRegistry {
 
   private async handleCoreCommand(interaction: CommandInteractionLike): Promise<void> {
     const subcommand = interaction.getSubcommand();
-
-    if (subcommand === 'ask') {
-      if (!interaction.guildId) {
-        await interaction.reply({
-          content: 'Please run `/cardoso ask` inside a Discord server.',
-          ephemeral: true,
-        });
-        return;
-      }
-      const modState = await this.store.getGuildModule(interaction.guildId, 'cardoso-ai');
-      if (!modState?.enabled) {
-        await interaction.reply({
-          content:
-            '**CARDOSO AI** is currently **disabled** for this server. Enable it via `/cardoso toggle bot:cardoso-ai enabled:true`.',
-          ephemeral: true,
-        });
-        return;
-      }
-      const message = interaction.getStringOption('message')?.trim() ?? '';
-      try {
-        const result = await this.aiEngine.chat({
-          prompt: message,
-          userId: interaction.userId,
-          guildId: interaction.guildId,
-          personality: normalizePersonality(modState.config.personality),
-          allowOllamaFallback: modState.config.fallbackToOllama !== false,
-          memoryRetentionDays: Number(modState.config.memoryRetentionDays ?? 7),
-        });
-        const body =
-          result.reply.length > 1950 ? `${result.reply.slice(0, 1947)}...` : result.reply;
-        await interaction.reply({ content: body, ephemeral: false });
-        await this.featureStore
-          .recordCommandUsage({
-            guildId: interaction.guildId,
-            botId: 'cardoso-ai',
-            commandName: 'cardoso-ask',
-            latencyMs: result.latencyMs,
-          })
-          .catch(() => undefined);
-      } catch (error) {
-        await interaction.reply({
-          content:
-            error instanceof Error ? error.message : 'Waan ka xumahay, hadda ma jawaabi karo.',
-          ephemeral: true,
-        });
-      }
-      return;
-    }
 
     if (subcommand === 'ping') {
       await interaction.reply({

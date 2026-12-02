@@ -41,9 +41,12 @@ function createMockProvider(options: {
 }
 
 describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
-  it('detects Somali (including informal/slang), Arabic, and English automatically', () => {
+  it('detects Somali (including informal/slang and short abbreviations), Arabic, and English automatically', () => {
     expect(detectLanguage('Asc walaal sidee tahay maanta? Waxaan rabaa caawinaad.')).toBe('so');
     expect(detectLanguage('Sxb mahadsanid aad baad u fiican tahay!')).toBe('so');
+    expect(detectLanguage('asc')).toBe('so');
+    expect(detectLanguage('wcs alx iwaran wll')).toBe('so');
+    expect(detectLanguage('kwrn sxb fcn mhdsnd')).toBe('so');
     expect(detectLanguage('مرحبا كيف حالك؟ أريد مساعدة في خادم ديسكورد')).toBe('ar');
     expect(detectLanguage('Hello! How can I configure the moderation bot?')).toBe('en');
   });

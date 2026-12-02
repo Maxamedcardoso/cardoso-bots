@@ -3,20 +3,39 @@ import { getBotBySlug } from '@cardoso/shared';
 import { SlashCommandBuilder } from 'discord.js';
 import type { BotModulePlugin } from '../registry/types.js';
 
+const CARDOSO_PREFIX_REGEX = /^cardoso(?:[\s,.:!?-]+|$)/i;
+
+export function extractNaturalChatPrompt(event: {
+  content: string;
+  botMentioned?: boolean;
+  repliedToBot?: boolean;
+  cleanContentWithoutBotMention?: string;
+}): string | null {
+  const raw = (event.cleanContentWithoutBotMention ?? event.content).trim();
+
+  if (event.botMentioned) {
+    const stripped = raw.replace(CARDOSO_PREFIX_REGEX, '').trim();
+    return stripped || 'Asc';
+  }
+
+  if (event.repliedToBot) {
+    return raw || null;
+  }
+
+  if (CARDOSO_PREFIX_REGEX.test(raw)) {
+    const stripped = raw.replace(CARDOSO_PREFIX_REGEX, '').trim();
+    return stripped || 'Asc';
+  }
+
+  return null;
+}
+
 export function createAiModulePlugin(): BotModulePlugin {
   const definition = getBotBySlug('cardoso-ai')!;
 
   const command = new SlashCommandBuilder()
     .setName('ai')
-    .setDescription('CARDOSO AI — Multilingual conversational intelligence (Somali, English, Arabic)')
-    .addSubcommand((sub) =>
-      sub
-        .setName('ask')
-        .setDescription('Ask CARDOSO AI anything in Somali, English, Arabic, or another language')
-        .addStringOption((opt) =>
-          opt.setName('prompt').setDescription('Your question or message').setRequired(true)
-        )
-    )
+    .setDescription('CARDOSO AI settings (chat naturally by typing `cardoso <message>` or @CARDOSO)')
     .addSubcommand((sub) =>
       sub
         .setName('personality')
@@ -65,8 +84,6 @@ export function createAiModulePlugin(): BotModulePlugin {
       const sub = interaction.getSubcommand();
       const guildId = interaction.guildId!;
       const modState = await ctx.store.getGuildModule(guildId, definition.id);
-      const personality = normalizePersonality(modState?.config.personality);
-      const allowOllamaFallback = modState?.config.fallbackToOllama !== false;
       const retentionDays = Number(modState?.config.memoryRetentionDays ?? 7);
 
       if (sub === 'provider') {
@@ -140,44 +157,14 @@ export function createAiModulePlugin(): BotModulePlugin {
         return;
       }
 
-      if (sub === 'ask') {
-        const prompt = interaction.getStringOption('prompt')?.trim() ?? '';
-        await interaction.deferReply(false);
-        try {
-          const result = await ctx.aiEngine.chat({
-            prompt,
-            userId: interaction.userId,
-            guildId,
-            personality,
-            allowOllamaFallback,
-            memoryRetentionDays: retentionDays,
-          });
-          const maxBody = 1950;
-          const body =
-            result.reply.length > maxBody
-              ? `${result.reply.slice(0, maxBody - 3)}...`
-              : result.reply;
-          await interaction.reply({ content: body, ephemeral: false });
-        } catch (error) {
-          await interaction.reply({
-            content:
-              error instanceof Error
-                ? error.message
-                : 'CARDOSO AI could not process your request right now.',
-            ephemeral: true,
-          });
-        }
-        return;
-      }
-
       await interaction.reply({
-        content: 'Available `/ai` subcommands: `ask`, `personality`, `memory`, `provider`.',
+        content:
+          'Si aad ula sheekaysato CARDOSO, qor **`cardoso <fariintaada>`** ama tag-garee **`@CARDOSO BOTS`**. Settings: `/ai personality`, `/ai memory`, `/ai provider`.',
         ephemeral: true,
       });
     },
     async handleMessage(event, ctx) {
-      if (!event.botMentioned && !event.repliedToBot) return;
-      const prompt = (event.cleanContentWithoutBotMention ?? event.content).trim();
+      const prompt = extractNaturalChatPrompt(event);
       if (!prompt) return;
 
       const modState = await ctx.store.getGuildModule(event.guildId, definition.id);
@@ -186,7 +173,8 @@ export function createAiModulePlugin(): BotModulePlugin {
       const retentionDays = Number(modState?.config.memoryRetentionDays ?? 7);
 
       try {
-        await event.sendTyping?.();
+        // Fire typing indicator without blocking the AI call for faster replies
+        void event.sendTyping?.().catch(() => undefined);
         const result = await ctx.aiEngine.chat({
           prompt,
           userId: event.authorId,
@@ -206,7 +194,7 @@ export function createAiModulePlugin(): BotModulePlugin {
           .recordCommandUsage({
             guildId: event.guildId,
             botId: definition.id,
-            commandName: 'mention-chat',
+            commandName: 'natural-chat',
             latencyMs: result.latencyMs,
           })
           .catch(() => undefined);

@@ -21,6 +21,7 @@ export class CentralAiEngine {
   private readonly providers: AiProviderAdapter[];
   private readonly logger: StructuredLogger;
   private readonly rateLimiter: UserRateLimiter;
+  private readonly providerCooldownUntil = new Map<string, number>();
   public readonly memory: ConversationMemoryStore;
 
   constructor(options: {
@@ -100,7 +101,7 @@ export class CentralAiEngine {
         systemPrompt,
         messages,
         maxTokens: 600,
-        temperature: personality === 'coder' ? 0.3 : 0.65,
+        temperature: personality === 'coder' ? 0.3 : 0.7,
       },
       input.allowOllamaFallback !== false
     );
@@ -199,13 +200,23 @@ export class CentralAiEngine {
       );
     }
 
+    const now = Date.now();
+    const healthyProviders = eligibleProviders.filter((p) => {
+      const until = this.providerCooldownUntil.get(p.name) ?? 0;
+      return until <= now;
+    });
+    const orderedProviders = healthyProviders.length > 0 ? healthyProviders : eligibleProviders;
+    const skippedEarlier = orderedProviders[0] !== eligibleProviders[0];
+
     const failureReasons: string[] = [];
 
-    for (let i = 0; i < eligibleProviders.length; i++) {
-      const provider = eligibleProviders[i]!;
+    for (let i = 0; i < orderedProviders.length; i++) {
+      const provider = orderedProviders[i]!;
       try {
         const output = await provider.generate(payload);
-        if (i > 0) {
+        this.providerCooldownUntil.delete(provider.name);
+        const usedFallback = skippedEarlier || i > 0;
+        if (usedFallback) {
           this.logger.info('Central AI Engine succeeded via automatic fallback provider', {
             provider: provider.name,
             model: provider.model,
@@ -215,10 +226,15 @@ export class CentralAiEngine {
         return {
           text: output.text,
           provider,
-          usedFallback: i > 0,
+          usedFallback,
         };
       } catch (error) {
         const reason = error instanceof Error ? error.message : 'Unknown provider error';
+        if (/(HTTP 401|HTTP 403|HTTP 404)/i.test(reason)) {
+          this.providerCooldownUntil.set(provider.name, Date.now() + 10 * 60_000);
+        } else if (/(429|quota|rate limit)/i.test(reason)) {
+          this.providerCooldownUntil.set(provider.name, Date.now() + 45_000);
+        }
         failureReasons.push(`${provider.name}: ${reason}`);
         this.logger.warn('AI provider attempt failed, trying next fallback if available', {
           provider: provider.name,

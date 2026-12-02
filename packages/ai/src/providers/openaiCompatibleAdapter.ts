@@ -87,24 +87,31 @@ export class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
-    const requestModel = (modelId: string) =>
-      fetch(`${this.baseUrl}/chat/completions`, {
+    const requestModel = (modelId: string) => {
+      const isReasoningModel = /gpt-oss|qwen3|r1/i.test(modelId);
+      const bodyPayload: Record<string, unknown> = {
+        model: modelId,
+        temperature: input.temperature ?? 0.6,
+        max_tokens: Math.max(input.maxTokens ?? 600, isReasoningModel ? 550 : 250),
+        messages: [
+          { role: 'system', content: input.systemPrompt },
+          ...input.messages.filter((m) => m.role !== 'system'),
+        ],
+      };
+      if (/gpt-oss/i.test(modelId)) {
+        bodyPayload.reasoning_effort = 'low';
+      }
+
+      return fetch(`${this.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.apiKey}`,
         },
         signal: controller.signal,
-        body: JSON.stringify({
-          model: modelId,
-          temperature: input.temperature ?? 0.6,
-          max_tokens: input.maxTokens ?? 600,
-          messages: [
-            { role: 'system', content: input.systemPrompt },
-            ...input.messages.filter((m) => m.role !== 'system'),
-          ],
-        }),
+        body: JSON.stringify(bodyPayload),
       });
+    };
 
     try {
       let response = await requestModel(this.model);

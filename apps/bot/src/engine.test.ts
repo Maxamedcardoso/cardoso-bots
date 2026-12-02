@@ -131,16 +131,22 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     );
   });
 
-  it('blocks disabled bot commands and allows CARDOSO AI & TRANSLATOR once enabled per server', async () => {
+  it('blocks disabled bot commands and supports natural cardoso / @mention chat & TRANSLATOR once enabled', async () => {
     // Disabled initially -> cleanly blocked
     const blocked = createFakeInteraction({
       commandName: 'ai',
-      subcommand: 'ask',
+      subcommand: 'provider',
       guildId: 'guild-ai',
-      strings: { prompt: 'Asc walaal sidee tahay?' },
     });
     await registry.dispatchCommand(blocked.interaction);
     expect(blocked.replies[0]?.content).toContain('disabled');
+
+    // Verify /ai ask and /cardoso ask are removed from slash commands
+    const allCommands = registry.toDiscordCommandsJson();
+    const aiCmd = allCommands.find((c) => c.name === 'ai');
+    const cardosoCmd = allCommands.find((c) => c.name === 'cardoso');
+    expect(aiCmd?.options?.some((o) => o.name === 'ask')).toBe(false);
+    expect(cardosoCmd?.options?.some((o) => o.name === 'ask')).toBe(false);
 
     // Enable AI & Translator for guild-ai
     await store.upsertGuildModule({
@@ -156,28 +162,23 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
       updatedByUserId: 'admin',
     });
 
-    const aiAsk = createFakeInteraction({
-      commandName: 'ai',
-      subcommand: 'ask',
+    // 1. "cardoso <message>" triggers natural clean Somali chat
+    let prefixReply = '';
+    await registry.dispatchMessage({
       guildId: 'guild-ai',
-      strings: { prompt: 'Asc walaal sidee tahay?' },
+      channelId: 'ch-1',
+      authorId: 'u-friend-1',
+      authorUsername: 'Mohamed',
+      authorIsBot: false,
+      content: 'cardoso asc walaal sidee tahay?',
+      replyToMessage: async (text) => {
+        prefixReply = text;
+      },
     });
-    await registry.dispatchCommand(aiAsk.interaction);
-    expect(aiAsk.replies[0]?.content).toContain('Waan fiicanahay');
-    expect(aiAsk.replies[0]?.content).not.toContain('Provider:');
+    expect(prefixReply).toContain('Waan fiicanahay');
+    expect(prefixReply).not.toContain('Provider:');
 
-    // /cardoso ask shortcut works identically with clean human replies
-    const cardosoAsk = createFakeInteraction({
-      commandName: 'cardoso',
-      subcommand: 'ask',
-      guildId: 'guild-ai',
-      strings: { message: 'Asc walaal sidee tahay?' },
-    });
-    await registry.dispatchCommand(cardosoAsk.interaction);
-    expect(cardosoAsk.replies[0]?.content).toContain('Waan fiicanahay');
-    expect(cardosoAsk.replies[0]?.content).not.toContain('Provider:');
-
-    // Direct @CARDOSO mention chat replies naturally without slash commands
+    // 2. Direct @CARDOSO mention chat replies naturally without slash commands
     let mentionReply = '';
     await registry.dispatchMessage({
       guildId: 'guild-ai',
@@ -193,6 +194,21 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
       },
     });
     expect(mentionReply).toContain('Waan fiicanahay');
+
+    // 3. Regular chat without "cardoso" or mention does NOT interrupt users
+    let randomReply = '';
+    await registry.dispatchMessage({
+      guildId: 'guild-ai',
+      channelId: 'ch-1',
+      authorId: 'u-friend-2',
+      authorUsername: 'Ali',
+      authorIsBot: false,
+      content: 'Normal conversation between members',
+      replyToMessage: async (text) => {
+        randomReply = text;
+      },
+    });
+    expect(randomReply).toBe('');
 
     const translate = createFakeInteraction({
       commandName: 'translate',
