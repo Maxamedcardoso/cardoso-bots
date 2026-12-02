@@ -49,9 +49,14 @@ export class GeminiProviderAdapter implements AiProviderAdapter {
       throw new Error('GEMINI_API_KEY is not configured.');
     }
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      this.model
-    )}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
+    const isVertexExpressKey = this.apiKey.startsWith('AQ.');
+    const url = isVertexExpressKey
+      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(
+          this.model
+        )}:generateContent`
+      : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          this.model
+        )}:generateContent`;
 
     const contents = input.messages
       .filter((m) => m.role !== 'system')
@@ -66,7 +71,10 @@ export class GeminiProviderAdapter implements AiProviderAdapter {
     try {
       const response = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': this.apiKey,
+        },
         signal: controller.signal,
         body: JSON.stringify({
           systemInstruction: {
@@ -81,7 +89,12 @@ export class GeminiProviderAdapter implements AiProviderAdapter {
       });
 
       if (!response.ok) {
-        const statusText = response.status === 429 ? 'free-tier quota/rate limit reached' : `HTTP ${response.status}`;
+        const statusText =
+          response.status === 429
+            ? 'free-tier quota/rate limit reached'
+            : response.status === 403 && isVertexExpressKey
+              ? 'HTTP 403 (Vertex AI API disabled on project — enable aiplatform.googleapis.com or use an AIza... Google AI Studio key)'
+              : `HTTP ${response.status}`;
         throw new Error(`Gemini API unavailable (${statusText}).`);
       }
 

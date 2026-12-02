@@ -8,7 +8,7 @@ import type {
 export class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   public readonly name = 'groq-openai-compatible-free';
   public readonly kind = 'openai-compatible-free' as const;
-  public readonly model: string;
+  public model: string;
   private readonly apiKey: string;
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
@@ -21,8 +21,36 @@ export class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   }) {
     this.apiKey = options.apiKey?.trim() ?? '';
     this.baseUrl = (options.baseUrl?.trim() || 'https://api.groq.com/openai/v1').replace(/\/$/, '');
-    this.model = options.model?.trim() || 'llama-3.1-8b-instant';
+    this.model = options.model?.trim() || 'openai/gpt-oss-20b';
     this.timeoutMs = options.timeoutMs ?? 20_000;
+  }
+
+  private async discoverFallbackChatModel(signal: AbortSignal): Promise<string | null> {
+    try {
+      const res = await fetch(`${this.baseUrl}/models`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${this.apiKey}` },
+        signal,
+      });
+      if (!res.ok) return null;
+      const payload = (await res.json()) as { data?: Array<{ id?: string }> };
+      const candidates = (payload.data ?? [])
+        .map((m) => m.id ?? '')
+        .filter(
+          (id) =>
+            id.length > 0 &&
+            !/(whisper|tts|orpheus|guard|safeguard|embed|rerank|vision-only)/i.test(id)
+        );
+      if (candidates.length === 0) return null;
+      return (
+        candidates.find((id) => /gpt-oss-20b/i.test(id)) ??
+        candidates.find((id) => /qwen|llama|gpt-oss/i.test(id)) ??
+        candidates[0] ??
+        null
+      );
+    } catch {
+      return null;
+    }
   }
 
   isConfigured(): boolean {
@@ -59,8 +87,8 @@ export class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
-    try {
-      const response = await fetch(`${this.baseUrl}/chat/completions`, {
+    const requestModel = (modelId: string) =>
+      fetch(`${this.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -68,7 +96,7 @@ export class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
         },
         signal: controller.signal,
         body: JSON.stringify({
-          model: this.model,
+          model: modelId,
           temperature: input.temperature ?? 0.6,
           max_tokens: input.maxTokens ?? 600,
           messages: [
@@ -78,8 +106,21 @@ export class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
         }),
       });
 
+    try {
+      let response = await requestModel(this.model);
+
+      // If a provider retires the configured model (HTTP 404), auto-discover an active chat model once.
+      if (response.status === 404) {
+        const discovered = await this.discoverFallbackChatModel(controller.signal);
+        if (discovered && discovered !== this.model) {
+          this.model = discovered;
+          response = await requestModel(this.model);
+        }
+      }
+
       if (!response.ok) {
-        const statusText = response.status === 429 ? 'free-tier quota/rate limit reached' : `HTTP ${response.status}`;
+        const statusText =
+          response.status === 429 ? 'free-tier quota/rate limit reached' : `HTTP ${response.status}`;
         throw new Error(`Secondary AI provider unavailable (${statusText}).`);
       }
 

@@ -8,7 +8,7 @@ import type {
 export class OllamaProviderAdapter implements AiProviderAdapter {
   public readonly name = 'ollama-local';
   public readonly kind = 'ollama-local' as const;
-  public readonly model: string;
+  public model: string;
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
 
@@ -16,6 +16,20 @@ export class OllamaProviderAdapter implements AiProviderAdapter {
     this.baseUrl = (options.baseUrl?.trim() || 'http://127.0.0.1:11434').replace(/\/$/, '');
     this.model = options.model?.trim() || 'qwen2.5:3b';
     this.timeoutMs = options.timeoutMs ?? 45_000;
+  }
+
+  private async discoverInstalledModel(signal: AbortSignal): Promise<string | null> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/tags`, { method: 'GET', signal });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { models?: Array<{ name?: string }> };
+      const installed = (data.models ?? [])
+        .map((m) => m.name ?? '')
+        .filter((name) => name.length > 0 && !/embed/i.test(name));
+      return installed[0] ?? null;
+    } catch {
+      return null;
+    }
   }
 
   isConfigured(): boolean {
@@ -77,13 +91,13 @@ export class OllamaProviderAdapter implements AiProviderAdapter {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
-    try {
-      const response = await fetch(`${this.baseUrl}/api/chat`, {
+    const requestModel = (modelId: string) =>
+      fetch(`${this.baseUrl}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          model: this.model,
+          model: modelId,
           stream: false,
           options: {
             temperature: input.temperature ?? 0.6,
@@ -95,6 +109,18 @@ export class OllamaProviderAdapter implements AiProviderAdapter {
           ],
         }),
       });
+
+    try {
+      let response = await requestModel(this.model);
+
+      // If configured Ollama model isn't pulled yet (HTTP 404), auto-use an already installed local model (e.g. llama3.2:latest).
+      if (response.status === 404) {
+        const installed = await this.discoverInstalledModel(controller.signal);
+        if (installed && installed !== this.model) {
+          this.model = installed;
+          response = await requestModel(this.model);
+        }
+      }
 
       if (!response.ok) {
         throw new Error(`Local Ollama failed (HTTP ${response.status}).`);
