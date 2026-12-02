@@ -73,7 +73,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       signOut: 'Sign Out',
     },
     hero: {
-      badge: 'Phase 4 Core Bots & Free-First AI Live · Modular Global Discord Ecosystem',
+      badge: 'Phase 5 Voice AI & Authorized Music Live · Modular Global Discord Ecosystem',
       titleLine1: 'Intelligence That Brings',
       titleLine2: 'Communities Together.',
       subtitle:
@@ -138,7 +138,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       signOut: 'Ka Bax',
     },
     hero: {
-      badge: 'Marxaladda 4aad (7 Core Bots & AI) Waa Diyaar · Nidaamka Caalamiga ah ee Discord Bots',
+      badge: 'Marxaladda 5aad (Voice AI & Music) Waa Diyaar · Nidaamka Caalamiga ah ee Discord Bots',
       titleLine1: 'Garaad Isku Keena',
       titleLine2: 'Bulshooyinka Caalamka.',
       subtitle:
@@ -203,7 +203,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       signOut: 'خروج',
     },
     hero: {
-      badge: 'المرحلة 4 (البوتات الأساسية والذكاء الاصطناعي) جاهزة · منظومة بوتات ديسكورد عالمية',
+      badge: 'المرحلة 5 (الصوت الذكي والموسيقى المرخصة) جاهزة · منظومة بوتات ديسكورد عالمية',
       titleLine1: 'ذكاء يجمع',
       titleLine2: 'المجتمعات معاً.',
       subtitle:

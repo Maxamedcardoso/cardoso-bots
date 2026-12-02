@@ -24,6 +24,7 @@ import { createHealthRouter } from './routes/health.js';
 import { createPlatformRouter } from './routes/platform.js';
 import { createServersRouter } from './routes/servers.js';
 import { createSupportRouter } from './routes/support.js';
+import { createVoiceRouter } from './routes/voice.js';
 
 export interface CreateAppOptions extends Partial<ApiConfig> {
   disableRateLimit?: boolean;
@@ -127,6 +128,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   app.use('/api/health', createHealthRouter(botConfigStore.engine));
   app.use('/api/bots', createBotsRouter());
   app.use('/api/ai', createAiRouter(aiEngine, options.disableRateLimit));
+  app.use('/api/voice', createVoiceRouter());
   app.use(
     '/api/platform',
     createPlatformRouter({

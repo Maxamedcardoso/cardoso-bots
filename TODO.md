@@ -35,13 +35,15 @@
 - [x] Wire `/api/ai/status`, `/api/ai/chat`, `/api/ai/translate`, `/api/servers/:guildId/activity` and live `AiEnginePlayground` UI on `/account`
 - [x] Verify 6-workspace build/typecheck, 38/38 automated tests, live API smoke test, and update `DEVELOPMENT_STATUS.md`
 
-## Phase 5 — Voice AI & Authorized Music (Next)
-- [ ] Create independent `apps/voice` worker optimized for 8GB RAM laptops
-- [ ] Implement single-speaker Voice AI MVP (`@discordjs/voice` -> Whisper.cpp -> Central AI -> Piper TTS -> Playback)
-- [ ] Enforce mandatory visible consent notices, mute/stop controls, and zero default audio storage
-- [ ] Implement CARDOSO MUSIC with copyright-compliant authorized playback sources
+## Phase 5 — Voice AI & Authorized Music
+- [x] Create independent `apps/voice` (`@cardoso/voice`) workspace optimized for 8GB RAM laptops (`npm run dev:voice`)
+- [x] Implement single-speaker Voice AI MVP (`@discordjs/voice` -> PCM/WAV -> Whisper.cpp -> Central AI -> Piper TTS / Windows SAPI fallback -> Playback)
+- [x] Enforce mandatory visible consent notices, explicit `/voice listen`, instant `/voice mute`, `/voice stop`, `/voice leave`, and zero default audio storage
+- [x] Implement CARDOSO MUSIC with strict copyright-compliant `validateAuthorizedAudioSource()`, queue controls, and Voice AI coexistence guard
+- [x] Expose `/api/voice/status` diagnostics API and `VoiceStatusCard` on `/account`
+- [x] Verify 7-workspace build, 43/43 tests, live voice worker diagnostics, and update `DEVELOPMENT_STATUS.md`
 
-## Phase 6 — Customer Dashboard & Analytics
+## Phase 6 — Customer Dashboard & Analytics (Next)
 - [ ] Build authenticated, tenant-isolated Customer Dashboard in `apps/web`
 - [ ] Connect server management, bot installation toggles, settings editors, AI provider/personality controls
 - [ ] Implement CARDOSO ANALYTICS and moderation log viewer

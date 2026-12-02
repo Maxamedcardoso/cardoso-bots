@@ -18,6 +18,7 @@ import {
   type SupportInquiryInput,
   type SupportInquiryReceipt,
   type UpdateBotConfigInput,
+  type VoiceSystemStatusResponse,
 } from '@cardoso/shared';
 
 export interface BotsApiResult {
@@ -39,8 +40,8 @@ function buildFallbackPlatformStatus(): PlatformStatusResponse {
   return {
     brand: 'CARDOSO BOTS',
     tagline: 'Intelligence That Brings Communities Together.',
-    version: '0.4.0',
-    currentPhase: 4,
+    version: '0.5.0',
+    currentPhase: 5,
     environment: 'static-preview',
     apiStatus: 'online',
     totalBotsCataloged: CARDOSO_BOTS.length,
@@ -398,4 +399,18 @@ export async function sendAiChatTest(input: {
     throw new Error(extractApiError(body, 'Central AI Engine could not respond right now.'));
   }
   return body as AiChatTestResponse;
+}
+
+export async function fetchVoiceSystemStatus(): Promise<VoiceSystemStatusResponse | null> {
+  try {
+    const response = await fetch('/api/voice/status', {
+      credentials: 'include',
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as Partial<VoiceSystemStatusResponse>;
+    if (!Array.isArray(data.binaries)) return null;
+    return data as VoiceSystemStatusResponse;
+  } catch {
+    return null;
+  }
 }

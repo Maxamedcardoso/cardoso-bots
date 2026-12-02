@@ -5,6 +5,14 @@ import type {
   StructuredLogger,
 } from '@cardoso/database';
 import {
+  DiscordVoiceBridge,
+  MusicQueueManager,
+  PiperTtsAdapter,
+  VoiceSessionManager,
+  WhisperCppSttAdapter,
+  WindowsSapiTtsAdapter,
+} from '@cardoso/voice';
+import {
   PermissionFlagsBits,
   SlashCommandBuilder,
   type RESTPostAPIChatInputApplicationCommandsJSONBody,
@@ -62,18 +70,47 @@ export class ModularBotRegistry {
   private readonly store: BotConfigStore;
   private readonly featureStore: FileFeatureDataStore;
   private readonly aiEngine: CentralAiEngine;
+  private readonly voiceManager: VoiceSessionManager;
+  private readonly musicManager: MusicQueueManager;
+  private readonly voiceBridge: DiscordVoiceBridge;
   private readonly logger: StructuredLogger;
 
   constructor(deps: {
     store: BotConfigStore;
     featureStore: FileFeatureDataStore;
     aiEngine: CentralAiEngine;
+    voiceManager?: VoiceSessionManager;
+    musicManager?: MusicQueueManager;
+    voiceBridge?: DiscordVoiceBridge;
     logger: StructuredLogger;
   }) {
     this.store = deps.store;
     this.featureStore = deps.featureStore;
     this.aiEngine = deps.aiEngine;
     this.logger = deps.logger;
+    this.voiceManager =
+      deps.voiceManager ??
+      new VoiceSessionManager({
+        aiEngine: deps.aiEngine,
+        sttAdapter: new WhisperCppSttAdapter({
+          binaryPath: process.env.WHISPER_CPP_PATH,
+          modelPath: process.env.WHISPER_MODEL_PATH,
+        }),
+        ttsAdapters: [
+          new PiperTtsAdapter({
+            binaryPath: process.env.PIPER_TTS_PATH,
+            voiceModelPath: process.env.PIPER_VOICE_MODEL_PATH,
+          }),
+          new WindowsSapiTtsAdapter(),
+        ],
+        logger: deps.logger,
+      });
+    this.musicManager =
+      deps.musicManager ??
+      new MusicQueueManager({
+        isVoiceAiBusy: (guildId) => this.voiceManager.hasActiveSession(guildId),
+      });
+    this.voiceBridge = deps.voiceBridge ?? new DiscordVoiceBridge(this.voiceManager, deps.logger);
   }
 
   register(plugin: BotModulePlugin): void {
@@ -232,6 +269,9 @@ export class ModularBotRegistry {
       store: this.store,
       featureStore: this.featureStore,
       aiEngine: this.aiEngine,
+      voiceManager: this.voiceManager,
+      musicManager: this.musicManager,
+      voiceBridge: this.voiceBridge,
       logger: this.logger,
       registeredModulesCount: this.modules.size,
     };

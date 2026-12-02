@@ -15,6 +15,7 @@
     "@cardoso/ai": "*",
     "@cardoso/database": "*",
     "@cardoso/shared": "*",
+    "@cardoso/voice": "*",
     "discord.js": "^14.16.3",
     "dotenv": "^16.4.7"
   },

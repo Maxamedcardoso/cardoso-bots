@@ -121,6 +121,37 @@ function adaptDiscordInteraction(
       await member.kick(reason);
       return 'Member kicked from server.';
     },
+    joinCurrentVoiceChannel: async (bridge, overrideChannelId) => {
+      const guild = interaction.guild;
+      if (!guild) {
+        throw new Error('Voice commands must be run inside a Discord server.');
+      }
+
+      let targetChannelId = overrideChannelId ?? null;
+      if (!targetChannelId) {
+        const member = await guild.members.fetch(interaction.user.id);
+        targetChannelId = member.voice?.channelId ?? null;
+      }
+
+      if (!targetChannelId) {
+        throw new Error('Join a Discord voice channel first or specify one in `/voice join channel:<#voice>`.');
+      }
+
+      const textChannel = interaction.channel;
+      const { consentNotice } = await bridge.connectVoiceAi({
+        guildId: guild.id,
+        voiceChannelId: targetChannelId,
+        textChannelId: interaction.channelId,
+        adapterCreator: guild.voiceAdapterCreator,
+        onReplyText: async (text) => {
+          if (textChannel && 'send' in textChannel) {
+            await textChannel.send(text);
+          }
+        },
+      });
+
+      return { voiceChannelId: targetChannelId, consentNotice };
+    },
   };
 }
 
@@ -180,6 +211,7 @@ export class CardosoBotEngine {
     const intents: GatewayIntentBits[] = [
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.GuildVoiceStates,
     ];
     if (this.config.enablePrivilegedIntents) {
       intents.push(GatewayIntentBits.MessageContent, GatewayIntentBits.GuildMembers);

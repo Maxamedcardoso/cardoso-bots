@@ -5,6 +5,11 @@ import type {
   StructuredLogger,
 } from '@cardoso/database';
 import type { BotDefinition } from '@cardoso/shared';
+import type {
+  DiscordVoiceBridge,
+  MusicQueueManager,
+  VoiceSessionManager,
+} from '@cardoso/voice';
 import type { RESTPostAPIChatInputApplicationCommandsJSONBody } from 'discord.js';
 
 export interface CommandReplyPayload {
@@ -46,6 +51,10 @@ export interface CommandInteractionLike {
     reason: string;
     durationMinutes?: number;
   }) => Promise<string>;
+  joinCurrentVoiceChannel?: (
+    bridge: DiscordVoiceBridge,
+    overrideChannelId?: string | null
+  ) => Promise<{ voiceChannelId: string; consentNotice: string }>;
 }
 
 export interface GuildMessageEventLike {
@@ -63,6 +72,9 @@ export interface BotModuleContext {
   store: BotConfigStore;
   featureStore: FileFeatureDataStore;
   aiEngine: CentralAiEngine;
+  voiceManager: VoiceSessionManager;
+  musicManager: MusicQueueManager;
+  voiceBridge: DiscordVoiceBridge;
   logger: StructuredLogger;
   registeredModulesCount: number;
 }

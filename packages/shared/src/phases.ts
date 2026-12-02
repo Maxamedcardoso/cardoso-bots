@@ -61,20 +61,21 @@ export const DEVELOPMENT_PHASES: readonly DevelopmentPhase[] = [
     phase: 5,
     title: 'Phase 5 — Voice AI & Audio',
     somaliTitle: 'Marxaladda 5aad — Codka AI (Voice AI) & Muusigga',
-    status: 'next',
+    status: 'completed',
     summary:
-      'Independent Voice AI pipeline (Discord Voice -> Whisper.cpp -> Central AI -> Piper TTS -> Playback) with strict consent controls and CARDOSO MUSIC.',
+      'Independent Voice AI worker (Discord Voice -> Whisper.cpp STT -> Central AI -> Piper TTS -> Playback) with strict single-speaker MVP consent controls and copyright-compliant CARDOSO MUSIC.',
     deliverables: [
-      'Single-speaker MVP voice pipeline with visible consent notice',
-      'Mute, stop, and disconnect voice controls (no default recording storage)',
-      'Authorized copyright-compliant CARDOSO MUSIC queue player',
+      'Independent @cardoso/voice service optimized for 8GB RAM Windows laptops',
+      'Single-speaker MVP voice pipeline with visible consent notice & zero default audio storage',
+      'Immediate /voice stop, /voice mute, /voice listen & /voice leave controls',
+      'Copyright-compliant CARDOSO MUSIC queue player (/music play, queue, pause, resume, skip, stop)',
     ],
   },
   {
     phase: 6,
     title: 'Phase 6 — Customer Dashboard',
     somaliTitle: 'Marxaladda 6aad — Dashboard-ka Macmiilka',
-    status: 'planned',
+    status: 'next',
     summary:
       'Tenant-isolated customer dashboard for managing Discord servers, bot installations, feature toggles, AI personalities, moderation logs, and CARDOSO ANALYTICS.',
     deliverables: [

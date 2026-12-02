@@ -109,13 +109,14 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
-  it('registers all 10 CARDOSO modules and exports slash commands for core + all 7 Phase 4 bots', () => {
+  it('registers all 10 CARDOSO modules and exports slash commands for core + Phase 4 & Phase 5 bots', () => {
     expect(registry.listModules()).toHaveLength(10);
     const names = registry.toDiscordCommandsJson().map((c) => c.name);
     expect(names).toEqual(
       expect.arrayContaining([
         'cardoso',
         'ai',
+        'voice',
         'translate',
         'mod',
         'welcome',
@@ -123,6 +124,7 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
         'rank',
         'leaderboard',
         'challenge',
+        'music',
         'auto',
       ])
     );
@@ -286,5 +288,73 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     });
     await registry.dispatchCommand(schedule.interaction);
     expect(schedule.replies[0]?.content).toContain('wf_');
+  });
+
+  it('executes Phase 5 CARDOSO VOICE AI consent workflow and CARDOSO MUSIC copyright-safe queue', async () => {
+    const guildId = 'guild-voice-music';
+    await store.upsertGuildModule({
+      guildId,
+      botId: 'cardoso-voice-ai',
+      enabled: true,
+      updatedByUserId: 'admin',
+    });
+    await store.upsertGuildModule({
+      guildId,
+      botId: 'cardoso-music',
+      enabled: true,
+      updatedByUserId: 'admin',
+    });
+
+    // 1. Voice Join posts visible consent notice
+    const vJoin = createFakeInteraction({
+      commandName: 'voice',
+      subcommand: 'join',
+      guildId,
+      channels: { channel: 'vc-main' },
+    });
+    await registry.dispatchCommand(vJoin.interaction);
+    expect(vJoin.replies[0]?.content).toContain('Zero Secret Recording');
+
+    // 2. Voice Ask speaks via Central AI Engine in Somali
+    const vAsk = createFakeInteraction({
+      commandName: 'voice',
+      subcommand: 'ask',
+      guildId,
+      strings: { prompt: 'Asc walaal sidee tahay?' },
+    });
+    await registry.dispatchCommand(vAsk.interaction);
+    expect(vAsk.replies[0]?.content).toContain('CARDOSO VOICE AI');
+    expect(vAsk.replies[0]?.content).toContain('Waan fiicanahay');
+
+    // 3. Voice Leave disconnects cleanly
+    const vLeave = createFakeInteraction({
+      commandName: 'voice',
+      subcommand: 'leave',
+      guildId,
+    });
+    await registry.dispatchCommand(vLeave.interaction);
+    expect(vLeave.replies[0]?.content).toContain('disconnected cleanly');
+
+    // 4. Music rejects unauthorized scraping URL and accepts authorized public audio stream
+    const badMusic = createFakeInteraction({
+      commandName: 'music',
+      subcommand: 'play',
+      guildId,
+      strings: { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+    });
+    await registry.dispatchCommand(badMusic.interaction);
+    expect(badMusic.replies[0]?.content).toContain('respects copyright');
+
+    const goodMusic = createFakeInteraction({
+      commandName: 'music',
+      subcommand: 'play',
+      guildId,
+      strings: {
+        url: 'https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.ogg',
+        title: 'Wikimedia Royalty-Free Sample',
+      },
+    });
+    await registry.dispatchCommand(goodMusic.interaction);
+    expect(goodMusic.replies[0]?.content).toContain('Now Playing');
   });
 });

@@ -25,6 +25,7 @@ import { useAuth } from '../auth/AuthContext';
 import { AiEnginePlayground } from '../components/AiEnginePlayground';
 import { CodeBlock } from '../components/CodeBlock';
 import { ServerBotConfigPanel } from '../components/ServerBotConfigPanel';
+import { VoiceStatusCard } from '../components/VoiceStatusCard';
 import {
   disconnectDiscordAccount,
   fetchActiveSessions,
@@ -462,6 +463,7 @@ export function AccountPage() {
       )}
 
       <AiEnginePlayground />
+      <VoiceStatusCard />
     </div>
   );
 }

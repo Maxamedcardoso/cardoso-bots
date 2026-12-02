@@ -294,3 +294,21 @@ export interface GuildActivityOverviewResponse {
   leaderboard: GamingProfileSummary[];
   workflows: ScheduledWorkflowSummary[];
 }
+
+export interface VoiceBinaryDiagnostic {
+  name: 'ffmpeg' | 'whisper.cpp' | 'piper-tts';
+  configuredPath: string;
+  available: boolean;
+  installHint: string;
+}
+
+export interface VoiceSystemStatusResponse {
+  phase: number;
+  mode: 'single-speaker-mvp';
+  zeroSecretRecording: true;
+  storeRecordingsByDefault: false;
+  musicCopyrightGuardActive: true;
+  separateWorkerCommand: string;
+  binaries: VoiceBinaryDiagnostic[];
+  timestamp: string;
+}
