@@ -164,7 +164,35 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     });
     await registry.dispatchCommand(aiAsk.interaction);
     expect(aiAsk.replies[0]?.content).toContain('Waan fiicanahay');
-    expect(aiAsk.replies[0]?.content).toContain('Lang: `so`');
+    expect(aiAsk.replies[0]?.content).not.toContain('Provider:');
+
+    // /cardoso ask shortcut works identically with clean human replies
+    const cardosoAsk = createFakeInteraction({
+      commandName: 'cardoso',
+      subcommand: 'ask',
+      guildId: 'guild-ai',
+      strings: { message: 'Asc walaal sidee tahay?' },
+    });
+    await registry.dispatchCommand(cardosoAsk.interaction);
+    expect(cardosoAsk.replies[0]?.content).toContain('Waan fiicanahay');
+    expect(cardosoAsk.replies[0]?.content).not.toContain('Provider:');
+
+    // Direct @CARDOSO mention chat replies naturally without slash commands
+    let mentionReply = '';
+    await registry.dispatchMessage({
+      guildId: 'guild-ai',
+      channelId: 'ch-1',
+      authorId: 'u-friend-1',
+      authorUsername: 'Mohamed',
+      authorIsBot: false,
+      content: '<@1577372228650012722> Asc walaal sidee tahay?',
+      botMentioned: true,
+      cleanContentWithoutBotMention: 'Asc walaal sidee tahay?',
+      replyToMessage: async (text) => {
+        mentionReply = text;
+      },
+    });
+    expect(mentionReply).toContain('Waan fiicanahay');
 
     const translate = createFakeInteraction({
       commandName: 'translate',

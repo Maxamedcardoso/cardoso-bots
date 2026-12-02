@@ -64,8 +64,13 @@ export interface GuildMessageEventLike {
   authorUsername: string;
   authorIsBot: boolean;
   content: string;
+  botMentioned?: boolean;
+  repliedToBot?: boolean;
+  cleanContentWithoutBotMention?: string;
   deleteMessage?: () => Promise<void>;
   sendChannelNotice?: (text: string) => Promise<void>;
+  replyToMessage?: (text: string) => Promise<void>;
+  sendTyping?: () => Promise<void>;
 }
 
 export interface BotModuleContext {

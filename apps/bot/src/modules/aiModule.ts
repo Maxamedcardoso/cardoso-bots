@@ -152,13 +152,12 @@ export function createAiModulePlugin(): BotModulePlugin {
             allowOllamaFallback,
             memoryRetentionDays: retentionDays,
           });
-          const footer = `\n\n_Provider: \`${result.providerName}\` (${result.model}) · Lang: \`${result.detectedLanguage}\` · ${result.latencyMs}ms${result.usedFallback ? ' · Fallback' : ''}_`;
-          const maxBody = 1950 - footer.length;
+          const maxBody = 1950;
           const body =
             result.reply.length > maxBody
               ? `${result.reply.slice(0, maxBody - 3)}...`
               : result.reply;
-          await interaction.reply({ content: `${body}${footer}`, ephemeral: false });
+          await interaction.reply({ content: body, ephemeral: false });
         } catch (error) {
           await interaction.reply({
             content:
@@ -175,6 +174,49 @@ export function createAiModulePlugin(): BotModulePlugin {
         content: 'Available `/ai` subcommands: `ask`, `personality`, `memory`, `provider`.',
         ephemeral: true,
       });
+    },
+    async handleMessage(event, ctx) {
+      if (!event.botMentioned && !event.repliedToBot) return;
+      const prompt = (event.cleanContentWithoutBotMention ?? event.content).trim();
+      if (!prompt) return;
+
+      const modState = await ctx.store.getGuildModule(event.guildId, definition.id);
+      const personality = normalizePersonality(modState?.config.personality);
+      const allowOllamaFallback = modState?.config.fallbackToOllama !== false;
+      const retentionDays = Number(modState?.config.memoryRetentionDays ?? 7);
+
+      try {
+        await event.sendTyping?.();
+        const result = await ctx.aiEngine.chat({
+          prompt,
+          userId: event.authorId,
+          guildId: event.guildId,
+          personality,
+          allowOllamaFallback,
+          memoryRetentionDays: retentionDays,
+        });
+        const body =
+          result.reply.length > 1950 ? `${result.reply.slice(0, 1947)}...` : result.reply;
+        if (event.replyToMessage) {
+          await event.replyToMessage(body);
+        } else if (event.sendChannelNotice) {
+          await event.sendChannelNotice(body);
+        }
+        await ctx.featureStore
+          .recordCommandUsage({
+            guildId: event.guildId,
+            botId: definition.id,
+            commandName: 'mention-chat',
+            latencyMs: result.latencyMs,
+          })
+          .catch(() => undefined);
+      } catch (error) {
+        const msg =
+          error instanceof Error ? error.message : 'Waan ka xumahay, hadda ma jawaabi karo.';
+        if (event.replyToMessage) {
+          await event.replyToMessage(msg).catch(() => undefined);
+        }
+      }
     },
   };
 }

@@ -266,6 +266,17 @@ export class CardosoBotEngine {
     client.on(Events.MessageCreate, async (message) => {
       if (!message.guildId || message.author.bot) return;
       const sendableChannel = message.channel as TextBasedChannel;
+      const botUserId = client.user?.id ?? '';
+      const botMentioned = Boolean(botUserId && message.mentions.users.has(botUserId));
+      let repliedToBot = false;
+      if (botUserId && message.reference?.messageId) {
+        const refMsg = await message.fetchReference().catch(() => null);
+        repliedToBot = refMsg?.author.id === botUserId;
+      }
+      const cleanContentWithoutBotMention = botUserId
+        ? (message.content ?? '').replace(new RegExp(`<@!?${botUserId}>`, 'g'), '').trim()
+        : (message.content ?? '').trim();
+
       await this.registry?.dispatchMessage({
         guildId: message.guildId,
         channelId: message.channelId,
@@ -273,6 +284,9 @@ export class CardosoBotEngine {
         authorUsername: message.author.username,
         authorIsBot: message.author.bot,
         content: message.content ?? '',
+        botMentioned,
+        repliedToBot,
+        cleanContentWithoutBotMention,
         deleteMessage: async () => {
           if (message.deletable) {
             await message.delete();
@@ -281,6 +295,14 @@ export class CardosoBotEngine {
         sendChannelNotice: async (text) => {
           if ('send' in sendableChannel) {
             await sendableChannel.send(text);
+          }
+        },
+        replyToMessage: async (text) => {
+          await message.reply({ content: text, allowedMentions: { repliedUser: false } });
+        },
+        sendTyping: async () => {
+          if ('sendTyping' in sendableChannel) {
+            await sendableChannel.sendTyping();
           }
         },
       });
