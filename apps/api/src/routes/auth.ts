@@ -1,5 +1,6 @@
 import { Router, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
+import type { FileFeatureDataStore } from '@cardoso/database';
 import type { AuthSessionResponse } from '@cardoso/shared';
 import { z } from 'zod';
 import {
@@ -57,6 +58,7 @@ function sanitizeRelativeRedirect(rawPath: unknown): string {
 export interface AuthRouterDeps {
   config: ApiConfig;
   store: AuthStore;
+  featureStore?: FileFeatureDataStore;
   discordClient: DiscordOAuthClient;
   disableRateLimit?: boolean;
 }
@@ -64,12 +66,14 @@ export interface AuthRouterDeps {
 export function createAuthRouter({
   config,
   store,
+  featureStore,
   discordClient,
   disableRateLimit = false,
 }: AuthRouterDeps): Router {
   const router = Router();
   const isProd = config.nodeEnv === 'production';
   const sessionMaxAgeSeconds = config.sessionTtlDays * 24 * 60 * 60;
+  const isAdminEmail = (email: string) => config.adminEmails.includes(email.trim().toLowerCase());
 
   const authRateLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -162,15 +166,27 @@ export function createAuthRouter({
       }
 
       const passwordHash = await hashPassword(parsed.data.password);
+      const assignedRole = isAdminEmail(parsed.data.email) ? 'ADMIN' : 'USER';
       const createdUser = await store.createUser({
         email: parsed.data.email,
         displayName: parsed.data.displayName,
         passwordHash,
-        role: 'USER',
+        role: assignedRole,
       });
 
       const sessionExpiresAt = await issueSession(req, res, createdUser.id);
       const publicUser = await store.toPublicUser(createdUser);
+
+      await featureStore
+        ?.recordAuditEvent({
+          severity: assignedRole === 'ADMIN' ? 'security' : 'info',
+          category: 'auth',
+          action: 'USER_REGISTERED',
+          actorUserId: createdUser.id,
+          targetId: createdUser.id,
+          message: `New account registered (${createdUser.email}) with role ${assignedRole}.`,
+        })
+        .catch(() => undefined);
 
       res.status(201).json({
         authenticated: true,
@@ -196,6 +212,14 @@ export function createAuthRouter({
     try {
       const user = await store.findUserByEmail(parsed.data.email);
       if (!user || !user.passwordHash) {
+        await featureStore
+          ?.recordAuditEvent({
+            severity: 'security',
+            category: 'auth',
+            action: 'LOGIN_FAILED',
+            message: `Failed login attempt for email ${parsed.data.email.trim().toLowerCase()}.`,
+          })
+          .catch(() => undefined);
         res.status(401).json({
           error: 'Invalid email or password.',
         });
@@ -204,10 +228,38 @@ export function createAuthRouter({
 
       const valid = await verifyPassword(parsed.data.password, user.passwordHash);
       if (!valid) {
+        await featureStore
+          ?.recordAuditEvent({
+            severity: 'security',
+            category: 'auth',
+            action: 'LOGIN_FAILED',
+            actorUserId: user.id,
+            message: `Invalid password rejected for account ${user.email}.`,
+          })
+          .catch(() => undefined);
         res.status(401).json({
           error: 'Invalid email or password.',
         });
         return;
+      }
+
+      // Sync ADMIN promotion if operator added this user's email to ADMIN_EMAILS in .env
+      let effectiveUser = user;
+      if (isAdminEmail(user.email) && user.role !== 'ADMIN') {
+        const promoted = await store.updateUserRole(user.id, 'ADMIN');
+        if (promoted) {
+          effectiveUser = promoted;
+          await featureStore
+            ?.recordAuditEvent({
+              severity: 'security',
+              category: 'rbac',
+              action: 'ADMIN_EMAIL_PROMOTION',
+              actorUserId: user.id,
+              targetId: user.id,
+              message: `Account ${user.email} promoted to ADMIN via ADMIN_EMAILS configuration.`,
+            })
+            .catch(() => undefined);
+        }
       }
 
       // Rotate any prior session cookie cleanly
@@ -216,9 +268,9 @@ export function createAuthRouter({
       }
 
       const now = new Date().toISOString();
-      await store.updateUserLastLogin(user.id, now);
-      const sessionExpiresAt = await issueSession(req, res, user.id);
-      const publicUser = await store.toPublicUser({ ...user, lastLoginAt: now });
+      await store.updateUserLastLogin(effectiveUser.id, now);
+      const sessionExpiresAt = await issueSession(req, res, effectiveUser.id);
+      const publicUser = await store.toPublicUser({ ...effectiveUser, lastLoginAt: now });
 
       res.json({
         authenticated: true,

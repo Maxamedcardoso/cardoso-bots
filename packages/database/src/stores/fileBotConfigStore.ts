@@ -76,6 +76,24 @@ export class FileBotConfigStore implements BotConfigStore {
     return data.servers.find((s) => s.guildId === guildId) ?? null;
   }
 
+  async listAllServerPresences(): Promise<ServerPresenceRecord[]> {
+    const data = await this.readData();
+    return [...data.servers].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async listAllEnabledModules(): Promise<
+    Array<{ guildId: string; botId: string; updatedAt: string }>
+  > {
+    const data = await this.readData();
+    return data.modules
+      .filter((m) => m.enabled)
+      .map((m) => ({
+        guildId: m.guildId,
+        botId: m.botId,
+        updatedAt: m.updatedAt,
+      }));
+  }
+
   async upsertServerPresence(input: {
     guildId: string;
     name: string;

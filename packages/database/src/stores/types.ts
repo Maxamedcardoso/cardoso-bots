@@ -28,6 +28,7 @@ export interface BotConfigStore {
   readonly engine: StorageEngineKind;
 
   getServerPresence(guildId: string): Promise<ServerPresenceRecord | null>;
+  listAllServerPresences(): Promise<ServerPresenceRecord[]>;
   upsertServerPresence(input: {
     guildId: string;
     name: string;
@@ -36,6 +37,7 @@ export interface BotConfigStore {
   }): Promise<ServerPresenceRecord>;
 
   listGuildModules(guildId: string): Promise<ServerBotModuleState[]>;
+  listAllEnabledModules(): Promise<Array<{ guildId: string; botId: string; updatedAt: string }>>;
   getGuildModule(guildId: string, botId: string): Promise<ServerBotModuleState | null>;
   isBotEnabled(guildId: string, botId: string): Promise<boolean>;
 

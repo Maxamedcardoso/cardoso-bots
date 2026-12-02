@@ -2,12 +2,15 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {
+  AdminAuditEvent,
+  AdminEventSeverity,
   CommandUsageRecord,
   GamingProfileSummary,
   ModerationLogEntry,
   ScheduledWorkflowSummary,
   TicketRecordSummary,
 } from '@cardoso/shared';
+import { redactSensitiveData } from '../logger.js';
 
 export interface WelcomeSettingsRecord {
   guildId: string;
@@ -38,6 +41,7 @@ interface StoredFeatureData {
   challenges: GuildChallengeRecord[];
   workflows: ScheduledWorkflowSummary[];
   usageRecords: CommandUsageRecord[];
+  auditEvents: AdminAuditEvent[];
 }
 
 const EMPTY_FEATURE_DATA: StoredFeatureData = {
@@ -49,6 +53,7 @@ const EMPTY_FEATURE_DATA: StoredFeatureData = {
   challenges: [],
   workflows: [],
   usageRecords: [],
+  auditEvents: [],
 };
 
 export function calculateLevelFromXp(xp: number): number {
@@ -91,6 +96,7 @@ export class FileFeatureDataStore {
         challenges: Array.isArray(parsed.challenges) ? parsed.challenges : [],
         workflows: Array.isArray(parsed.workflows) ? parsed.workflows : [],
         usageRecords: Array.isArray(parsed.usageRecords) ? parsed.usageRecords : [],
+        auditEvents: Array.isArray(parsed.auditEvents) ? parsed.auditEvents : [],
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -484,5 +490,99 @@ export class FileFeatureDataStore {
       data.moderationLogs = data.moderationLogs.filter((l) => l.guildId !== guildId);
       return before - data.moderationLogs.length;
     });
+  }
+
+  // ---- PHASE 7: REDACTED SECURITY & SYSTEM AUDIT LOGS + GLOBAL ROLLUPS ----
+  async recordAuditEvent(input: {
+    severity: AdminEventSeverity;
+    category: AdminAuditEvent['category'];
+    action: string;
+    actorUserId?: string | null;
+    targetId?: string | null;
+    message: string;
+  }): Promise<AdminAuditEvent> {
+    const safeMessage = String(redactSensitiveData(input.message)).slice(0, 400);
+    return this.mutate((data) => {
+      const event: AdminAuditEvent = {
+        id: `aud_${crypto.randomBytes(5).toString('hex')}`,
+        severity: input.severity,
+        category: input.category,
+        action: input.action.slice(0, 80),
+        actorUserId: input.actorUserId ?? null,
+        targetId: input.targetId ?? null,
+        message: safeMessage,
+        createdAt: new Date().toISOString(),
+      };
+      data.auditEvents.unshift(event);
+      if (data.auditEvents.length > 1000) {
+        data.auditEvents = data.auditEvents.slice(0, 1000);
+      }
+      return event;
+    });
+  }
+
+  async listAuditEvents(
+    limit = 100,
+    severity?: AdminEventSeverity | 'all'
+  ): Promise<AdminAuditEvent[]> {
+    const data = await this.readData();
+    const filtered =
+      severity && severity !== 'all'
+        ? data.auditEvents.filter((e) => e.severity === severity)
+        : data.auditEvents;
+    return filtered.slice(0, Math.max(1, Math.min(250, limit)));
+  }
+
+  async getGlobalAnalyticsSnapshot(periodDays = 30): Promise<{
+    commandsTotal: number;
+    moderationTotal: number;
+    openTicketsTotal: number;
+    securityEventsTotal: number;
+    byGuild: Map<string, { commands: number; moderation: number; openTickets: number }>;
+  }> {
+    const data = await this.readData();
+    const cutoffMs = Date.now() - Math.max(1, periodDays) * 24 * 60 * 60 * 1000;
+    const byGuild = new Map<string, { commands: number; moderation: number; openTickets: number }>();
+
+    const ensure = (guildId: string) => {
+      let row = byGuild.get(guildId);
+      if (!row) {
+        row = { commands: 0, moderation: 0, openTickets: 0 };
+        byGuild.set(guildId, row);
+      }
+      return row;
+    };
+
+    let commandsTotal = 0;
+    for (const r of data.usageRecords) {
+      if (Date.parse(r.createdAt) >= cutoffMs) {
+        commandsTotal += 1;
+        ensure(r.guildId).commands += 1;
+      }
+    }
+
+    for (const l of data.moderationLogs) {
+      ensure(l.guildId).moderation += 1;
+    }
+
+    let openTicketsTotal = 0;
+    for (const t of data.tickets) {
+      if (t.status !== 'CLOSED') {
+        openTicketsTotal += 1;
+        ensure(t.guildId).openTickets += 1;
+      }
+    }
+
+    const securityEventsTotal = data.auditEvents.filter(
+      (e) => e.severity === 'security' || e.severity === 'error'
+    ).length;
+
+    return {
+      commandsTotal,
+      moderationTotal: data.moderationLogs.length,
+      openTicketsTotal,
+      securityEventsTotal,
+      byGuild,
+    };
   }
 }

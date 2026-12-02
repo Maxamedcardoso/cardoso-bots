@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   CARDOSO_BOTS,
+  type AdminSupportInquiryItem,
   type BotConfigValues,
   type ServerBotModuleState,
   type StorageEngineKind,
@@ -38,6 +39,34 @@ export class PrismaBotConfigStore implements BotConfigStore {
       joinedAt: server.joinedAt ? server.joinedAt.toISOString() : null,
       updatedAt: server.updatedAt.toISOString(),
     };
+  }
+
+  async listAllServerPresences(): Promise<ServerPresenceRecord[]> {
+    const servers = await this.prisma.server.findMany({
+      orderBy: { updatedAt: 'desc' },
+    });
+    return servers.map((server) => ({
+      guildId: server.guildId,
+      name: server.name,
+      botPresent: server.botPresent,
+      memberCount: server.memberCount,
+      joinedAt: server.joinedAt ? server.joinedAt.toISOString() : null,
+      updatedAt: server.updatedAt.toISOString(),
+    }));
+  }
+
+  async listAllEnabledModules(): Promise<
+    Array<{ guildId: string; botId: string; updatedAt: string }>
+  > {
+    const installs = await this.prisma.botInstallation.findMany({
+      where: { enabled: true },
+      select: { guildId: true, botId: true, updatedAt: true },
+    });
+    return installs.map((i) => ({
+      guildId: i.guildId,
+      botId: i.botId,
+      updatedAt: i.updatedAt.toISOString(),
+    }));
   }
 
   async upsertServerPresence(input: {
@@ -237,5 +266,21 @@ export class PrismaBotConfigStore implements BotConfigStore {
       storageMode: 'postgresql-prisma',
       message: 'Your inquiry has been validated and persisted to PostgreSQL by the CARDOSO BOTS API.',
     };
+  }
+
+  async listSupportInquiries(limit = 50): Promise<AdminSupportInquiryItem[]> {
+    const rows = await this.prisma.supportInquiry.findMany({
+      orderBy: { receivedAt: 'desc' },
+      take: Math.max(1, Math.min(200, limit)),
+    });
+    return rows.map((r) => ({
+      referenceId: r.referenceId,
+      name: r.name,
+      email: r.email,
+      topic: r.topic as AdminSupportInquiryItem['topic'],
+      serverSize: r.serverSize as AdminSupportInquiryItem['serverSize'],
+      message: r.message,
+      receivedAt: r.receivedAt.toISOString(),
+    }));
   }
 }

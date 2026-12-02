@@ -4,6 +4,12 @@ import {
   FREE_FIRST_MATRIX,
   getBotBySlug,
   type ActiveSessionInfo,
+  type AdminEventSeverity,
+  type AdminLogsResponse,
+  type AdminOverviewResponse,
+  type AdminServerSummary,
+  type AdminSystemDiagnosticsResponse,
+  type AdminUserSummary,
   type AiChatTestResponse,
   type AiEngineStatusResponse,
   type AiPersonalityId,
@@ -23,6 +29,7 @@ import {
   type SupportInquiryInput,
   type SupportInquiryReceipt,
   type UpdateBotConfigInput,
+  type UserRole,
   type VoiceSystemStatusResponse,
 } from '@cardoso/shared';
 
@@ -529,4 +536,108 @@ export async function fetchGuildActivityOverview(
     throw new Error(body.error ?? 'Unable to load server activity.');
   }
   return body as GuildActivityOverviewResponse;
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverviewResponse> {
+  const response = await fetch('/api/admin/overview', { credentials: 'include' });
+  const body = (await response.json().catch(() => ({}))) as Partial<AdminOverviewResponse> & {
+    error?: string;
+  };
+  if (!response.ok || !body.totals) {
+    throw new Error(body.error ?? 'Unable to load admin overview.');
+  }
+  return body as AdminOverviewResponse;
+}
+
+export async function fetchAdminUsers(): Promise<AdminUserSummary[]> {
+  const response = await fetch('/api/admin/users', { credentials: 'include' });
+  const body = (await response.json().catch(() => ({}))) as {
+    users?: AdminUserSummary[];
+    error?: string;
+  };
+  if (!response.ok || !Array.isArray(body.users)) {
+    throw new Error(body.error ?? 'Unable to load platform users.');
+  }
+  return body.users;
+}
+
+export async function updateAdminUserRole(
+  userId: string,
+  role: UserRole
+): Promise<{ user: AuthUser; message: string }> {
+  const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role }),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    user?: AuthUser;
+    message?: string;
+    error?: string;
+  };
+  if (!response.ok || !body.user) {
+    throw new Error(body.error ?? 'Unable to update user role.');
+  }
+  return { user: body.user, message: body.message ?? 'Role updated.' };
+}
+
+export async function revokeAdminUserSessions(
+  userId: string
+): Promise<{ revokedCount: number; message: string }> {
+  const response = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/sessions`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    revokedCount?: number;
+    message?: string;
+    error?: string;
+  };
+  if (!response.ok) {
+    throw new Error(body.error ?? 'Unable to revoke user sessions.');
+  }
+  return {
+    revokedCount: body.revokedCount ?? 0,
+    message: body.message ?? 'User sessions revoked.',
+  };
+}
+
+export async function fetchAdminServers(): Promise<AdminServerSummary[]> {
+  const response = await fetch('/api/admin/servers', { credentials: 'include' });
+  const body = (await response.json().catch(() => ({}))) as {
+    servers?: AdminServerSummary[];
+    error?: string;
+  };
+  if (!response.ok || !Array.isArray(body.servers)) {
+    throw new Error(body.error ?? 'Unable to load server fleet.');
+  }
+  return body.servers;
+}
+
+export async function fetchAdminSystem(): Promise<AdminSystemDiagnosticsResponse> {
+  const response = await fetch('/api/admin/system', { credentials: 'include' });
+  const body = (await response.json().catch(() => ({}))) as Partial<AdminSystemDiagnosticsResponse> & {
+    error?: string;
+  };
+  if (!response.ok || !body.aiStatus) {
+    throw new Error(body.error ?? 'Unable to load system diagnostics.');
+  }
+  return body as AdminSystemDiagnosticsResponse;
+}
+
+export async function fetchAdminLogs(
+  severity: AdminEventSeverity | 'all' = 'all'
+): Promise<AdminLogsResponse> {
+  const response = await fetch(
+    `/api/admin/logs?severity=${encodeURIComponent(severity)}`,
+    { credentials: 'include' }
+  );
+  const body = (await response.json().catch(() => ({}))) as Partial<AdminLogsResponse> & {
+    error?: string;
+  };
+  if (!response.ok || !Array.isArray(body.auditEvents)) {
+    throw new Error(body.error ?? 'Unable to load audit logs.');
+  }
+  return body as AdminLogsResponse;
 }

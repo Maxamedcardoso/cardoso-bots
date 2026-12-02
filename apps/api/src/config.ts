@@ -28,6 +28,7 @@ export interface ApiConfig {
   discordClientSecret: string;
   discordRedirectUri: string;
   discordBotTokenConfigured: boolean;
+  adminEmails: string[];
 }
 
 export function loadConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
@@ -49,6 +50,12 @@ export function loadConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
     rawLogLevel === 'debug' || rawLogLevel === 'warn' || rawLogLevel === 'error'
       ? rawLogLevel
       : 'info';
+
+  const rawAdminEmails = process.env.ADMIN_EMAILS ?? '';
+  const parsedAdminEmails = rawAdminEmails
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
 
   return {
     nodeEnv,
@@ -74,6 +81,9 @@ export function loadConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
       `http://127.0.0.1:${port}/api/auth/discord/callback`,
     discordBotTokenConfigured:
       overrides.discordBotTokenConfigured ?? Boolean(process.env.DISCORD_BOT_TOKEN?.trim()),
+    adminEmails:
+      overrides.adminEmails?.map((e) => e.trim().toLowerCase()).filter(Boolean) ??
+      parsedAdminEmails,
   };
 }
 

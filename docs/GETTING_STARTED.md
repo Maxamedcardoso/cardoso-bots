@@ -188,3 +188,18 @@ All 10 CARDOSO modular bots (including **Bot #10: CARDOSO ANALYTICS**) can now b
    - `/cardoso toggle bot:cardoso-analytics enabled:true`
    - `/analytics overview period:7d`
    - `/analytics moderation period:30d`
+
+## 10. Accessing the Admin Dashboard (Phase 7 — Strict RBAC)
+
+Only verified `ADMIN` accounts can access `/admin` and `/api/admin/*`. Standard customer accounts (`USER`) are strictly blocked (`403 Forbidden`).
+
+1. **Grant your account `ADMIN` clearance** by adding your email to `.env`:
+   ```env
+   ADMIN_EMAILS=your_email@example.com
+   ```
+2. **Start (or restart) the API & Web Dashboard:**
+   ```powershell
+   npm run dev
+   ```
+3. **Sign in at `http://127.0.0.1:5173/login`** with that email — an amber **Admin** button automatically appears in the top Navbar!
+4. **Open `http://127.0.0.1:5173/admin`** to monitor all users, manage roles, revoke sessions, oversee all connected Discord servers & 10-bot adoption, inspect live AI/Voice/RAM system health, and review redacted security audit logs & support inquiries.

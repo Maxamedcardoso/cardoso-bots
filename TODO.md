@@ -49,11 +49,13 @@
 - [x] Build authenticated, multi-server Customer Dashboard UI (`/dashboard`) with 5 real tabs (Analytics, 10 Bot Modules, AI Settings, Moderation & Tickets, XP/Workflows/Voice)
 - [x] Verify 7-workspace build/typecheck, 47/47 automated tests (including cross-tenant `403` checks), live API smoke test, and update `DEVELOPMENT_STATUS.md`
 
-## Phase 7 — Admin Dashboard (Next)
-- [ ] Enforce strict RBAC separating Admin roles from standard customers
-- [ ] Build Admin Dashboard (user management, server & bot monitoring, AI provider config, system health, error & security logs)
+## Phase 7 — Admin Dashboard
+- [x] Enforce strict RBAC separating `ADMIN` roles from standard customers (`USER` unconditionally gets `403`) + `ADMIN_EMAILS` operator bootstrap
+- [x] Build Admin Control Center API (`/api/admin/overview`, `/users`, role management, session revocation, `/servers`, `/system`, `/logs`)
+- [x] Build dedicated Admin Dashboard UI (`/admin`) with 5 live tabs and strict client+server access guard
+- [x] Verify 7-workspace build/typecheck, 51/51 automated tests, live API smoke test, and update `DEVELOPMENT_STATUS.md`
 
-## Phase 8 — Testing & Production Deployment
+## Phase 8 — Testing & Production Deployment (Next)
 - [ ] Full end-to-end verification and security hardening review
 - [ ] Create Dockerfiles, `docker-compose.yml`, and Nginx TLS configuration
 - [ ] Complete production deployment and operations documentation

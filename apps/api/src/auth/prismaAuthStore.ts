@@ -57,6 +57,11 @@ export class PrismaAuthStore implements AuthStore {
     return user ? this.mapUser(user) : null;
   }
 
+  async listAllUsers(): Promise<StoredUserRecord[]> {
+    const users = await this.prisma.user.findMany({ orderBy: { createdAt: 'desc' } });
+    return users.map((u) => this.mapUser(u));
+  }
+
   async createUser(input: {
     email: string;
     displayName: string;
@@ -81,6 +86,16 @@ export class PrismaAuthStore implements AuthStore {
       where: { id: userId },
       data: { lastLoginAt: new Date(timestamp) },
     });
+  }
+
+  async updateUserRole(userId: string, role: UserRole): Promise<StoredUserRecord | null> {
+    const existing = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!existing) return null;
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { role },
+    });
+    return this.mapUser(updated);
   }
 
   async createSession(input: {
@@ -145,6 +160,15 @@ export class PrismaAuthStore implements AuthStore {
       userAgent: s.userAgent,
       current: s.id === currentSessionId,
     }));
+  }
+
+  async countActiveSessions(userId?: string): Promise<number> {
+    return this.prisma.session.count({
+      where: {
+        expiresAt: { gt: new Date() },
+        ...(userId ? { userId } : {}),
+      },
+    });
   }
 
   async deleteSessionById(sessionId: string): Promise<void> {
@@ -303,6 +327,26 @@ export class PrismaAuthStore implements AuthStore {
     }));
 
     return { userId, guilds, syncedAt };
+  }
+
+  async listAllConnectedGuilds(): Promise<Array<{ userId: string; guild: ConnectedGuild }>> {
+    const accesses = await this.prisma.userServerAccess.findMany({
+      include: { server: true },
+    });
+    return accesses.map((a) => ({
+      userId: a.userId,
+      guild: {
+        guildId: a.guildId,
+        name: a.server.name,
+        iconUrl: a.server.iconUrl,
+        owner: a.owner,
+        permissionsBitfield: a.permissionsBitfield,
+        hasAdministrator: a.hasAdministrator,
+        hasManageGuild: a.hasManageGuild,
+        accessRole: a.accessRole,
+        syncedAt: a.syncedAt.toISOString(),
+      },
+    }));
   }
 
   async createOAuthState(record: StoredOAuthStateRecord): Promise<void> {

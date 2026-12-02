@@ -1,4 +1,4 @@
-import { Cpu, Globe, LayoutDashboard, LogIn, LogOut, Menu, User, X } from 'lucide-react';
+import { Cpu, Globe, LayoutDashboard, LogIn, LogOut, Menu, ShieldCheck, User, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
@@ -88,6 +88,15 @@ export function Navbar() {
 
           {user ? (
             <div className="flex items-center gap-2">
+              {user.role === 'ADMIN' && (
+                <Link
+                  to="/admin"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-400/15 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-400/25"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>{t.nav.admin}</span>
+                </Link>
+              )}
               <Link
                 to="/dashboard"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-400/15 px-3 py-2 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-400/25"
@@ -149,6 +158,11 @@ export function Navbar() {
             ))}
             {user ? (
               <>
+                {user.role === 'ADMIN' && (
+                  <NavLink to="/admin" onClick={() => setMobileOpen(false)} className={linkClass}>
+                    {t.nav.admin}
+                  </NavLink>
+                )}
                 <NavLink to="/dashboard" onClick={() => setMobileOpen(false)} className={linkClass}>
                   {t.nav.dashboard}
                 </NavLink>

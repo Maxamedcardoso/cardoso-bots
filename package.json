@@ -1,8 +1,8 @@
 {
   "name": "cardoso-bots",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
-  "description": "CARDOSO BOTS — Global Modular AI & Discord Bot Ecosystem (Phase 6 Customer Dashboard & Analytics)",
+  "description": "CARDOSO BOTS — Global Modular AI & Discord Bot Ecosystem (Phase 7 Admin Dashboard & RBAC Monitoring)",
   "workspaces": [
     "packages/*",
     "apps/*"

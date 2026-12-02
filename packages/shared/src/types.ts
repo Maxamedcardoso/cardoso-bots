@@ -380,3 +380,104 @@ export interface GuildAiSettingsInput {
   memoryRetentionDays: number;
   fallbackToOllama: boolean;
 }
+
+export type AdminEventSeverity = 'info' | 'warn' | 'error' | 'security';
+
+export interface AdminAuditEvent {
+  id: string;
+  severity: AdminEventSeverity;
+  category: 'auth' | 'rbac' | 'bot' | 'system' | 'support';
+  action: string;
+  actorUserId: string | null;
+  targetId: string | null;
+  message: string;
+  createdAt: string;
+}
+
+export interface AdminUserSummary {
+  id: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  discordConnected: boolean;
+  discordUsername: string | null;
+  connectedServersCount: number;
+  activeSessionsCount: number;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface AdminServerSummary {
+  guildId: string;
+  name: string;
+  botPresent: boolean;
+  memberCount: number | null;
+  enabledBotsCount: number;
+  enabledBotIds: string[];
+  commands30d: number;
+  moderationActions: number;
+  openTickets: number;
+  updatedAt: string | null;
+}
+
+export interface AdminSupportInquiryItem {
+  referenceId: string;
+  name: string;
+  email: string;
+  topic: SupportInquiryInput['topic'];
+  serverSize: SupportInquiryInput['serverSize'];
+  message: string;
+  receivedAt: string;
+}
+
+export interface AdminOverviewResponse {
+  phase: number;
+  storageEngine: StorageEngineKind;
+  totals: {
+    usersCount: number;
+    adminUsersCount: number;
+    activeSessionsCount: number;
+    serversCount: number;
+    botPresentServersCount: number;
+    enabledBotsTotal: number;
+    commands30dTotal: number;
+    moderationActionsTotal: number;
+    openTicketsTotal: number;
+    supportInquiriesCount: number;
+    securityEventsCount: number;
+  };
+  botAdoption: Array<{
+    botId: string;
+    name: string;
+    categoryLabel: string;
+    enabledServersCount: number;
+  }>;
+  timestamp: string;
+}
+
+export interface AdminSystemDiagnosticsResponse {
+  phase: number;
+  storageEngine: StorageEngineKind;
+  nodeVersion: string;
+  platform: string;
+  uptimeSeconds: number;
+  memoryMb: {
+    rss: number;
+    heapUsed: number;
+    heapTotal: number;
+  };
+  databaseUrlConfigured: boolean;
+  discordBotTokenConfigured: boolean;
+  discordOAuthConfigured: boolean;
+  adminEmailsConfiguredCount: number;
+  aiStatus: AiEngineStatusResponse;
+  voiceStatus: VoiceSystemStatusResponse;
+  jobs: BackgroundJobStatus[];
+  timestamp: string;
+}
+
+export interface AdminLogsResponse {
+  auditEvents: AdminAuditEvent[];
+  supportInquiries: AdminSupportInquiryItem[];
+  timestamp: string;
+}

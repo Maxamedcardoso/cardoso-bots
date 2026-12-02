@@ -11,6 +11,7 @@ export interface Translations {
     contact: string;
     signIn: string;
     dashboard: string;
+    admin: string;
     account: string;
     signOut: string;
   };
@@ -71,11 +72,12 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       contact: 'Support',
       signIn: 'Sign In',
       dashboard: 'Dashboard',
+      admin: 'Admin',
       account: 'Account & Servers',
       signOut: 'Sign Out',
     },
     hero: {
-      badge: 'Phase 6 Customer Dashboard Live · All 10 Modular Bots Active',
+      badge: 'Phase 7 Admin & Customer Dashboards Live · All 10 Bots Active',
       titleLine1: 'Intelligence That Brings',
       titleLine2: 'Communities Together.',
       subtitle:
@@ -137,11 +139,12 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       contact: 'Taageero',
       signIn: 'Gal / Isdiiwaangeli',
       dashboard: 'Dashboard',
+      admin: 'Maamulka (Admin)',
       account: 'Koontada & Server-rada',
       signOut: 'Ka Bax',
     },
     hero: {
-      badge: 'Marxaladda 6aad (Customer Dashboard & 10/10 Bots) Waa Diyaar',
+      badge: 'Marxaladda 7aad (Admin & Customer Dashboards) Waa Diyaar',
       titleLine1: 'Garaad Isku Keena',
       titleLine2: 'Bulshooyinka Caalamka.',
       subtitle:
@@ -203,11 +206,12 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       contact: 'الدعم',
       signIn: 'تسجيل الدخول',
       dashboard: 'لوحة التحكم',
+      admin: 'الإدارة',
       account: 'الحساب والخوادم',
       signOut: 'خروج',
     },
     hero: {
-      badge: 'المرحلة 6 (لوحة تحكم العملاء وجميع البوتات الـ 10) جاهزة',
+      badge: 'المرحلة 7 (لوحة الإدارة ولوحة العملاء وجميع البوتات الـ 10) جاهزة',
       titleLine1: 'ذكاء يجمع',
       titleLine2: 'المجتمعات معاً.',
       subtitle:

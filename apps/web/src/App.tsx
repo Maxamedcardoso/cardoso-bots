@@ -5,6 +5,7 @@ import { Navbar } from './components/Navbar';
 import { LanguageProvider } from './i18n/LanguageContext';
 import { AboutPage } from './pages/AboutPage';
 import { AccountPage } from './pages/AccountPage';
+import { AdminPage } from './pages/AdminPage';
 import { BotDetailPage } from './pages/BotDetailPage';
 import { ContactPage } from './pages/ContactPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -33,6 +34,7 @@ export function App() {
               <Route path="/auth" element={<LoginPage />} />
               <Route path="/account" element={<AccountPage />} />
               <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/admin" element={<AdminPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </main>

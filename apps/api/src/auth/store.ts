@@ -61,6 +61,7 @@ interface AuthStoreData {
 export interface AuthStore {
   findUserByEmail(email: string): Promise<StoredUserRecord | null>;
   findUserById(userId: string): Promise<StoredUserRecord | null>;
+  listAllUsers(): Promise<StoredUserRecord[]>;
   createUser(input: {
     email: string;
     displayName: string;
@@ -68,6 +69,7 @@ export interface AuthStore {
     role?: UserRole;
   }): Promise<StoredUserRecord>;
   updateUserLastLogin(userId: string, timestamp: string): Promise<void>;
+  updateUserRole(userId: string, role: UserRole): Promise<StoredUserRecord | null>;
 
   createSession(input: {
     tokenHash: string;
@@ -78,6 +80,7 @@ export interface AuthStore {
   }): Promise<StoredSessionRecord>;
   findValidSessionByTokenHash(tokenHash: string): Promise<StoredSessionRecord | null>;
   listValidSessionsForUser(userId: string, currentSessionId?: string): Promise<ActiveSessionInfo[]>;
+  countActiveSessions(userId?: string): Promise<number>;
   deleteSessionById(sessionId: string): Promise<void>;
   deleteAllSessionsForUser(userId: string): Promise<void>;
 
@@ -88,6 +91,7 @@ export interface AuthStore {
 
   saveUserGuilds(userId: string, guilds: ConnectedGuild[], syncedAt: string): Promise<void>;
   getUserGuilds(userId: string): Promise<StoredUserGuildsRecord | null>;
+  listAllConnectedGuilds(): Promise<Array<{ userId: string; guild: ConnectedGuild }>>;
 
   createOAuthState(record: StoredOAuthStateRecord): Promise<void>;
   consumeOAuthState(stateHash: string): Promise<StoredOAuthStateRecord | null>;
@@ -168,6 +172,11 @@ export class FileAuthStore implements AuthStore {
     return data.users.find((u) => u.id === userId) ?? null;
   }
 
+  async listAllUsers(): Promise<StoredUserRecord[]> {
+    const data = await this.readData();
+    return [...data.users].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
   async createUser(input: {
     email: string;
     displayName: string;
@@ -200,6 +209,15 @@ export class FileAuthStore implements AuthStore {
       if (user) {
         user.lastLoginAt = timestamp;
       }
+    });
+  }
+
+  async updateUserRole(userId: string, role: UserRole): Promise<StoredUserRecord | null> {
+    return this.mutate((data) => {
+      const user = data.users.find((u) => u.id === userId);
+      if (!user) return null;
+      user.role = role;
+      return { ...user };
     });
   }
 
@@ -248,6 +266,14 @@ export class FileAuthStore implements AuthStore {
         userAgent: s.userAgent,
         current: s.id === currentSessionId,
       }));
+  }
+
+  async countActiveSessions(userId?: string): Promise<number> {
+    const data = await this.readData();
+    const now = Date.now();
+    return data.sessions.filter(
+      (s) => Date.parse(s.expiresAt) > now && (!userId || s.userId === userId)
+    ).length;
   }
 
   async deleteSessionById(sessionId: string): Promise<void> {
@@ -312,6 +338,17 @@ export class FileAuthStore implements AuthStore {
   async getUserGuilds(userId: string): Promise<StoredUserGuildsRecord | null> {
     const data = await this.readData();
     return data.userGuilds.find((g) => g.userId === userId) ?? null;
+  }
+
+  async listAllConnectedGuilds(): Promise<Array<{ userId: string; guild: ConnectedGuild }>> {
+    const data = await this.readData();
+    const rows: Array<{ userId: string; guild: ConnectedGuild }> = [];
+    for (const rec of data.userGuilds) {
+      for (const guild of rec.guilds) {
+        rows.push({ userId: rec.userId, guild });
+      }
+    }
+    return rows;
   }
 
   async createOAuthState(record: StoredOAuthStateRecord): Promise<void> {

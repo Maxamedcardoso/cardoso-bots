@@ -50,7 +50,7 @@ export function Footer() {
               />
               <span>
                 {apiOnline === true
-                  ? 'API Connected · Phase 6 Customer Dashboard Active'
+                  ? 'API Connected · Phase 7 Admin & Customer Dashboards Active'
                   : apiOnline === false
                     ? 'Catalog Mode (start API with npm run dev for live endpoints)'
                     : 'Checking API status...'}
@@ -127,7 +127,7 @@ export function Footer() {
 
         <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-slate-800/80 pt-6 text-xs text-slate-500 sm:flex-row sm:items-center">
           <p>{t.footer.rights}</p>
-          <p className="font-mono text-slate-400">v0.6.0 · Phase 6/8 Customer Dashboard</p>
+          <p className="font-mono text-slate-400">v0.7.0 · Phase 7/8 Admin Dashboard</p>
         </div>
       </div>
     </footer>

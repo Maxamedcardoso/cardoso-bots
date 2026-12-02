@@ -650,4 +650,226 @@ describe('CARDOSO BOTS Phase 1 & Phase 2 Web Application', () => {
       ).toBeInTheDocument();
     });
   });
+
+  it('blocks standard USER accounts from Phase 7 /admin with strict Access Denied screen', async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/auth/me')) {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            discordOAuthConfigured: true,
+            discordRedirectUri: 'http://127.0.0.1:4000/api/auth/discord/callback',
+            sessionExpiresAt: '2026-12-08T16:00:00.000Z',
+            user: {
+              id: 'usr_customer_p7',
+              email: 'customer@example.com',
+              displayName: 'Regular Customer',
+              role: 'USER',
+              discordAccount: null,
+              createdAt: '2026-12-02T10:00:00.000Z',
+              lastLoginAt: '2026-12-02T10:00:00.000Z',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ status: 'ok', phase: 7 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    renderAt('/admin');
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: /Access Denied — Administrator Clearance Required/i,
+      })
+    ).toBeInTheDocument();
+  });
+
+  it('renders Phase 7 Admin Control Center (/admin) for ADMIN users and promotes a user role', async () => {
+    const user = userEvent.setup();
+
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/auth/me')) {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            discordOAuthConfigured: true,
+            discordRedirectUri: 'http://127.0.0.1:4000/api/auth/discord/callback',
+            sessionExpiresAt: '2026-12-08T16:00:00.000Z',
+            user: {
+              id: 'usr_admin_p7',
+              email: 'founder@cardosobots.org',
+              displayName: 'Mohamed Admin',
+              role: 'ADMIN',
+              discordAccount: null,
+              createdAt: '2026-12-01T10:00:00.000Z',
+              lastLoginAt: '2026-12-02T20:00:00.000Z',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/admin/overview')) {
+        return new Response(
+          JSON.stringify({
+            phase: 7,
+            storageEngine: 'local-file-fallback',
+            totals: {
+              usersCount: 2,
+              adminUsersCount: 1,
+              activeSessionsCount: 2,
+              serversCount: 1,
+              botPresentServersCount: 1,
+              enabledBotsTotal: 3,
+              commands30dTotal: 42,
+              moderationActionsTotal: 4,
+              openTicketsTotal: 1,
+              supportInquiriesCount: 1,
+              securityEventsCount: 2,
+            },
+            botAdoption: [
+              {
+                botId: 'cardoso-ai',
+                name: 'CARDOSO AI',
+                categoryLabel: 'AI & Voice',
+                enabledServersCount: 1,
+              },
+            ],
+            timestamp: '2026-12-02T20:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/admin/users/usr_member_2/role') && init?.method === 'PATCH') {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'usr_member_2',
+              email: 'helper@cardosobots.org',
+              displayName: 'Staff Helper',
+              role: 'ADMIN',
+              discordAccount: null,
+              createdAt: '2026-12-02T10:00:00.000Z',
+              lastLoginAt: '2026-12-02T12:00:00.000Z',
+            },
+            message: 'Role updated to ADMIN for helper@cardosobots.org.',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/admin/users')) {
+        return new Response(
+          JSON.stringify({
+            users: [
+              {
+                id: 'usr_admin_p7',
+                email: 'founder@cardosobots.org',
+                displayName: 'Mohamed Admin',
+                role: 'ADMIN',
+                discordConnected: true,
+                discordUsername: 'mohamed',
+                connectedServersCount: 1,
+                activeSessionsCount: 1,
+                createdAt: '2026-12-01T10:00:00.000Z',
+                lastLoginAt: '2026-12-02T20:00:00.000Z',
+              },
+              {
+                id: 'usr_member_2',
+                email: 'helper@cardosobots.org',
+                displayName: 'Staff Helper',
+                role: 'USER',
+                discordConnected: false,
+                discordUsername: null,
+                connectedServersCount: 0,
+                activeSessionsCount: 1,
+                createdAt: '2026-12-02T10:00:00.000Z',
+                lastLoginAt: '2026-12-02T12:00:00.000Z',
+              },
+            ],
+            total: 2,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/admin/servers')) {
+        return new Response(JSON.stringify({ servers: [], total: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/admin/system')) {
+        return new Response(
+          JSON.stringify({
+            phase: 7,
+            storageEngine: 'local-file-fallback',
+            nodeVersion: 'v22.17.0',
+            platform: 'win32',
+            uptimeSeconds: 120,
+            memoryMb: { rss: 84, heapUsed: 32, heapTotal: 48 },
+            databaseUrlConfigured: true,
+            discordBotTokenConfigured: true,
+            discordOAuthConfigured: true,
+            adminEmailsConfiguredCount: 1,
+            aiStatus: {
+              neverSilentPaidSwitch: true,
+              freeFirstNotice: 'Free-First active.',
+              providers: [],
+              timestamp: '2026-12-02T20:00:00.000Z',
+            },
+            voiceStatus: {
+              phase: 5,
+              mode: 'single-speaker-mvp',
+              zeroSecretRecording: true,
+              storeRecordingsByDefault: false,
+              musicCopyrightGuardActive: true,
+              separateWorkerCommand: 'npm run dev:voice',
+              binaries: [],
+              timestamp: '2026-12-02T20:00:00.000Z',
+            },
+            jobs: [],
+            timestamp: '2026-12-02T20:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/admin/logs')) {
+        return new Response(
+          JSON.stringify({
+            auditEvents: [],
+            supportInquiries: [],
+            timestamp: '2026-12-02T20:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ status: 'ok', phase: 7 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    renderAt('/admin');
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: /Platform Administration & Monitoring/i,
+      })
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Users & RBAC/i }));
+    await user.click(screen.getByRole('button', { name: /Promote to ADMIN/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Role updated to ADMIN for helper@cardosobots\.org\./i)
+      ).toBeInTheDocument();
+    });
+  });
 });

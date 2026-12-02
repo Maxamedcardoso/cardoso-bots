@@ -229,4 +229,23 @@ describe('@cardoso/database Phase 3 core primitives', () => {
     // Tenant isolation: guild-analytics-2 logs remain completely untouched
     expect(await featureStore.listModerationLogs('guild-analytics-2')).toHaveLength(1);
   });
+
+  it('records redacted security audit events and computes global Phase 7 admin rollups', async () => {
+    const featureStore = new FileFeatureDataStore(tempDir);
+
+    await featureStore.recordAuditEvent({
+      severity: 'security',
+      category: 'rbac',
+      action: 'ROLE_CHECK',
+      actorUserId: 'usr_admin_1',
+      message: 'Blocked spoofed header Bearer superSecretToken999',
+    });
+
+    const secEvents = await featureStore.listAuditEvents(10, 'security');
+    expect(secEvents.length).toBeGreaterThanOrEqual(1);
+    expect(secEvents[0]?.message).not.toContain('superSecretToken999');
+
+    const snapshot = await featureStore.getGlobalAnalyticsSnapshot(30);
+    expect(snapshot.securityEventsTotal).toBeGreaterThanOrEqual(1);
+  });
 });

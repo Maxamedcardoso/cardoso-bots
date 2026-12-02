@@ -17,6 +17,7 @@ import { createAttachSessionMiddleware } from './auth/middleware.js';
 import { PrismaAuthStore } from './auth/prismaAuthStore.js';
 import { FileAuthStore, type AuthStore } from './auth/store.js';
 import { loadConfig, type ApiConfig } from './config.js';
+import { createAdminRouter } from './routes/admin.js';
 import { createAiRouter } from './routes/ai.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createBotsRouter } from './routes/bots.js';
@@ -147,6 +148,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     createAuthRouter({
       config,
       store: authStore,
+      featureStore,
       discordClient,
       disableRateLimit: options.disableRateLimit,
     })
@@ -170,15 +172,34 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       featureStore,
     })
   );
+  app.use(
+    '/api/admin',
+    createAdminRouter({
+      config,
+      authStore,
+      botConfigStore,
+      featureStore,
+      aiEngine,
+      jobScheduler,
+    })
+  );
 
   app.use('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found' });
   });
 
-  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
     const status = err.message.includes('CORS') ? 403 : 500;
     if (status >= 500) {
       logger.error('Unhandled API request error', { error: err });
+      void featureStore
+        .recordAuditEvent({
+          severity: 'error',
+          category: 'system',
+          action: 'UNHANDLED_API_ERROR',
+          message: `${req.method} ${req.path}: ${err.message}`,
+        })
+        .catch(() => undefined);
     }
     res.status(status).json({
       error: status === 403 ? err.message : 'Internal server error',

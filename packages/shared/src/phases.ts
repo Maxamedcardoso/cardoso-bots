@@ -88,20 +88,20 @@ export const DEVELOPMENT_PHASES: readonly DevelopmentPhase[] = [
     phase: 7,
     title: 'Phase 7 — Admin Dashboard',
     somaliTitle: 'Marxaladda 7aad — Dashboard-ka Maamulka (Admin)',
-    status: 'next',
+    status: 'completed',
     summary:
-      'Role-based administrator portal for user & server oversight, AI provider management, system health, security events, and global feature flags.',
+      'Role-based administrator portal for user & server oversight, AI provider management, system health, security events, and support inquiry review.',
     deliverables: [
-      'Strict RBAC guarding all admin routes and API endpoints',
-      'User, server, and bot fleet monitoring',
-      'System health, error logs, and security event audit viewer',
+      'Strict RBAC guarding all /admin views and /api/admin/* endpoints',
+      'User role management, session revocation, and 10-bot server fleet monitoring',
+      'Live AI/Voice/RAM system health diagnostics, redacted security audit events & support inbox',
     ],
   },
   {
     phase: 8,
     title: 'Phase 8 — Testing & Production Deployment',
     somaliTitle: 'Marxaladda 8aad — Tijaabin Dhamaystiran & Daahfur',
-    status: 'planned',
+    status: 'next',
     summary:
       'End-to-end verification, security hardening audit, Docker Compose & Nginx reverse proxy setup, and production deployment runbooks.',
     deliverables: [
