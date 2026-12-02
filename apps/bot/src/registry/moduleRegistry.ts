@@ -5,6 +5,7 @@ import type {
   StructuredLogger,
 } from '@cardoso/database';
 import {
+  AzureNeuralTtsAdapter,
   DiscordVoiceBridge,
   GroqOrpheusTtsAdapter,
   GroqWhisperSttAdapter,
@@ -112,15 +113,27 @@ export class ModularBotRegistry {
                   voiceModelPath: process.env.PIPER_VOICE_MODEL_PATH,
                 }),
                 new WindowsSapiTtsAdapter(),
+                new AzureNeuralTtsAdapter({
+                  apiKey: process.env.AZURE_SPEECH_KEY,
+                  region: process.env.AZURE_SPEECH_REGION,
+                  somaliVoice: process.env.AZURE_SOMALI_VOICE,
+                }),
                 new GroqOrpheusTtsAdapter({
                   apiKey: process.env.GROQ_API_KEY,
                   baseUrl: process.env.GROQ_BASE_URL,
+                  voice: process.env.VOICE_ORPHEUS_VOICE,
                 }),
               ]
             : [
+                new AzureNeuralTtsAdapter({
+                  apiKey: process.env.AZURE_SPEECH_KEY,
+                  region: process.env.AZURE_SPEECH_REGION,
+                  somaliVoice: process.env.AZURE_SOMALI_VOICE,
+                }),
                 new GroqOrpheusTtsAdapter({
                   apiKey: process.env.GROQ_API_KEY,
                   baseUrl: process.env.GROQ_BASE_URL,
+                  voice: process.env.VOICE_ORPHEUS_VOICE,
                 }),
                 new PiperTtsAdapter({
                   binaryPath: process.env.PIPER_TTS_PATH,

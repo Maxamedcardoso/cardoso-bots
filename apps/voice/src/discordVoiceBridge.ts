@@ -251,7 +251,11 @@ export class DiscordVoiceBridge {
     // opens the full-duplex UDP receive stream and everyone hears CARDOSO join!
     void (async () => {
       const spoke = params.autoListen
-        ? await this.manager.speakDirectPhrase(params.guildId, 'Assalamu calaykum! Cardoso is ready.')
+        ? await this.manager.speakDirectPhrase(
+            params.guildId,
+            'Assalamu calaykum walaal! Cardoso waa diyaar.',
+            'so'
+          )
         : false;
       if (!spoke) {
         try {

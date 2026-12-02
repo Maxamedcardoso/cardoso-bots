@@ -258,14 +258,16 @@ export class VoiceSessionManager {
       const recentContext =
         session.recentTurns.length > 0
           ? `Recent voice call context: ${session.recentTurns
-              .slice(-3)
+              .slice(-6)
               .map((t) => `[User: "${t.said}" -> Cardoso: "${t.reply}"]`)
               .join(' ')}`
           : '';
 
       const extraSystemInstruction = [
-        'FAST LIVE VOICE CALL MODE (like ChatGPT Voice): Understand minor speech-to-text transcription typos gracefully (especially Somali, Arabic, and English).',
-        'Reply like two real friends talking fast — ONE ultra-crisp, warm, intelligent spoken sentence (5–16 words unless they ask for a detailed explanation). Zero markdown symbols, zero bullet lists, zero emojis.',
+        'NATURAL LIVE VOICE CALL MODE (like two close friends talking smoothly on a call):',
+        'Understand minor speech-to-text transcription typos effortlessly (especially Somali, Arabic, and English).',
+        'CRITICAL SPOKEN VOICE RULE: NEVER use text-chat abbreviations like "wcs", "asc", "alx", "sxb", "wll", "fcn", "kwrn" because TTS reads them letter-by-letter! ALWAYS write full, warm, natural spoken words like "Wa calaykum salaam walaal", "Alhamdulillah", "saaxiib", "fiican".',
+        'Keep every voice reply warm, genuinely smart, witty, and human — 1 to 2 crisp spoken sentences (8–22 words) with natural flow and zero markdown, bullet lists, or emojis.',
         recentContext,
       ]
         .filter(Boolean)
@@ -281,13 +283,15 @@ export class VoiceSessionManager {
 
       // Keep strictly transient RAM-only in-call context (auto-cleared on /leave, never persisted)
       session.recentTurns.push({ speaker: input.userId, said: transcript, reply: ai.reply });
-      if (session.recentTurns.length > 4) {
+      if (session.recentTurns.length > 8) {
         session.recentTurns.shift();
       }
 
       // Sentence-level parallel pipelined TTS: synthesize chunks concurrently and play chunk 1 the instant it arrives!
       const chunks = splitIntoSpokenChunks(ai.reply);
-      const ttsPromises = chunks.map((chunk) => this.synthesizeWithFallback(chunk));
+      const ttsPromises = chunks.map((chunk) =>
+        this.synthesizeWithFallback(chunk, ai.detectedLanguage)
+      );
 
       let ttsEngine = 'unknown';
       let audioBytesPlayed = 0;
@@ -326,11 +330,15 @@ export class VoiceSessionManager {
    * Speaks a short direct phrase (e.g. welcome greeting on /join) through TTS -> Discord voice sink.
    * Also opens Discord's duplex UDP receive pipe immediately after VoiceConnectionStatus.Ready.
    */
-  async speakDirectPhrase(guildId: string, phrase: string): Promise<boolean> {
+  async speakDirectPhrase(
+    guildId: string,
+    phrase: string,
+    language?: AiLanguageCode
+  ): Promise<boolean> {
     const session = this.sessions.get(guildId);
     if (!session || !session.sink) return false;
     try {
-      const tts = await this.synthesizeWithFallback(phrase);
+      const tts = await this.synthesizeWithFallback(phrase, language);
       session.speaking = true;
       try {
         await session.sink.playWav(tts.wavBuffer);
@@ -373,7 +381,7 @@ export class VoiceSessionManager {
     let audioBytesPlayed = 0;
 
     try {
-      const tts = await this.synthesizeWithFallback(ai.reply);
+      const tts = await this.synthesizeWithFallback(ai.reply, ai.detectedLanguage);
       ttsEngine = tts.engine;
       audioBytesPlayed = tts.wavBuffer.length;
 
@@ -436,7 +444,10 @@ export class VoiceSessionManager {
     throw new Error(`Speech-to-Text unavailable (${errors.join(' | ')})`);
   }
 
-  private async synthesizeWithFallback(text: string): Promise<{ wavBuffer: Buffer; engine: string }> {
+  private async synthesizeWithFallback(
+    text: string,
+    language?: AiLanguageCode
+  ): Promise<{ wavBuffer: Buffer; engine: string }> {
     const configured = this.ttsAdapters.filter((a) => a.isConfigured());
     if (configured.length === 0) {
       throw new Error('No TTS engine configured. Set PIPER_TTS_PATH and PIPER_VOICE_MODEL_PATH in .env.');
@@ -449,7 +460,7 @@ export class VoiceSessionManager {
     const errors: string[] = [];
     for (const adapter of ordered) {
       try {
-        const res = await adapter.synthesizeWav(text);
+        const res = await adapter.synthesizeWav(text, language);
         this.adapterCooldownUntil.delete(`tts:${adapter.name}`);
         return { wavBuffer: res.wavBuffer, engine: res.engine };
       } catch (err) {

@@ -1,3 +1,4 @@
+import type { AiLanguageCode } from '@cardoso/shared';
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -16,17 +17,136 @@ export interface TextToSpeechResult {
 export interface TextToSpeechAdapter {
   readonly name: string;
   isConfigured(): boolean;
-  synthesizeWav(text: string): Promise<TextToSpeechResult>;
+  synthesizeWav(text: string, language?: AiLanguageCode): Promise<TextToSpeechResult>;
 }
 
-function sanitizeTtsText(rawText: string): string {
-  return rawText
+const SPOKEN_ABBREVIATION_EXPANSIONS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\basc\b/gi, 'Assalamu calaykum'],
+  [/\b(wcs|wsc)\b/gi, 'Wa calaykum salaam'],
+  [/\b(alx|alxd)\b/gi, 'Alhamdulillah'],
+  [/\bsxb\b/gi, 'saaxiib'],
+  [/\b(wll|wl)\b/gi, 'walaal'],
+  [/\bfcn\b/gi, 'fiican'],
+  [/\b(mhdsnd|mhd)\b/gi, 'mahadsanid'],
+  [/\bkwrn\b/gi, 'kawaran'],
+  [/\bhye\b/gi, 'haye'],
+  [/\bmsh\b/gi, 'Masha Allah'],
+  [/\binsh\b/gi, 'Insha Allah'],
+];
+
+/**
+ * Expands Somali chat shorthand into natural spoken words so TTS voices
+ * never pronounce "wcs" or "alx" letter-by-letter.
+ */
+export function expandSpokenText(rawText: string): string {
+  let out = rawText
     .replace(/[`*_~#>]/g, ' ')
     .replace(/https?:\/\/\S+/g, 'link')
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 600);
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '');
+
+  for (const [pattern, replacement] of SPOKEN_ABBREVIATION_EXPANSIONS) {
+    out = out.replace(pattern, replacement);
+  }
+
+  return out.replace(/\s+/g, ' ').trim().slice(0, 600);
+}
+
+function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * Official Microsoft Azure AI Speech REST TTS adapter (Free Tier F0: 500,000 neural chars/month).
+ * Unlocks authentic NATIVE SOMALI (`so-SO-MuuseNeural` / `so-SO-UbaxNeural`), Arabic, and English
+ * human neural voices at ~200ms latency — strictly in-memory, never stores audio.
+ */
+export class AzureNeuralTtsAdapter implements TextToSpeechAdapter {
+  public readonly name = 'azure-neural-tts';
+  private readonly apiKey: string;
+  private readonly region: string;
+  private readonly somaliVoice: string;
+  private readonly arabicVoice: string;
+  private readonly englishVoice: string;
+  private readonly timeoutMs: number;
+
+  constructor(options: {
+    apiKey?: string;
+    region?: string;
+    somaliVoice?: string;
+    arabicVoice?: string;
+    englishVoice?: string;
+    timeoutMs?: number;
+  }) {
+    this.apiKey = options.apiKey?.trim() ?? '';
+    this.region = options.region?.trim() ?? '';
+    this.somaliVoice = options.somaliVoice?.trim() || 'so-SO-MuuseNeural';
+    this.arabicVoice = options.arabicVoice?.trim() || 'ar-SA-HamedNeural';
+    this.englishVoice = options.englishVoice?.trim() || 'en-US-AndrewMultilingualNeural';
+    this.timeoutMs = options.timeoutMs ?? 12_000;
+  }
+
+  isConfigured(): boolean {
+    return Boolean(this.apiKey && this.region);
+  }
+
+  private resolveVoice(language?: AiLanguageCode): { lang: string; voice: string } {
+    if (language === 'so') return { lang: 'so-SO', voice: this.somaliVoice };
+    if (language === 'ar') return { lang: 'ar-SA', voice: this.arabicVoice };
+    return { lang: 'en-US', voice: this.englishVoice };
+  }
+
+  async synthesizeWav(rawText: string, language?: AiLanguageCode): Promise<TextToSpeechResult> {
+    if (!this.isConfigured()) {
+      throw new Error('AZURE_SPEECH_KEY and AZURE_SPEECH_REGION are not configured.');
+    }
+
+    const text = expandSpokenText(rawText);
+    if (!text) {
+      throw new Error('Cannot synthesize empty speech text.');
+    }
+
+    const { lang, voice } = this.resolveVoice(language);
+    const ssml = `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${lang}'><voice name='${voice}'>${escapeXml(text)}</voice></speak>`;
+
+    const startedAt = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+    try {
+      const url = `https://${encodeURIComponent(this.region)}.tts.speech.microsoft.com/cognitiveservices/v1`;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Ocp-Apim-Subscription-Key': this.apiKey,
+          'Content-Type': 'application/ssml+xml',
+          'X-Microsoft-OutputFormat': 'riff-24khz-16bit-mono-pcm',
+          'User-Agent': 'CardosoBotsVoice',
+        },
+        signal: controller.signal,
+        body: ssml,
+      });
+
+      if (!response.ok) {
+        const statusText =
+          response.status === 429 ? 'Azure free-tier monthly quota reached' : `HTTP ${response.status}`;
+        throw new Error(`Azure Neural TTS unavailable (${statusText}).`);
+      }
+
+      const wavBuffer = Buffer.from(await response.arrayBuffer());
+      return {
+        wavBuffer,
+        engine: `${this.name}:${voice}`,
+        durationMs: Date.now() - startedAt,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }
 
 /**
@@ -59,12 +179,12 @@ export class GroqOrpheusTtsAdapter implements TextToSpeechAdapter {
     return this.apiKey.length > 0;
   }
 
-  async synthesizeWav(rawText: string): Promise<TextToSpeechResult> {
+  async synthesizeWav(rawText: string, _language?: AiLanguageCode): Promise<TextToSpeechResult> {
     if (!this.isConfigured()) {
       throw new Error('GROQ_API_KEY is not configured for Groq Orpheus TTS.');
     }
 
-    const text = sanitizeTtsText(rawText);
+    const text = expandSpokenText(rawText);
     if (!text) {
       throw new Error('Cannot synthesize empty speech text.');
     }
@@ -126,14 +246,14 @@ export class PiperTtsAdapter implements TextToSpeechAdapter {
     return Boolean(this.binaryPath && this.voiceModelPath);
   }
 
-  async synthesizeWav(rawText: string): Promise<TextToSpeechResult> {
+  async synthesizeWav(rawText: string, _language?: AiLanguageCode): Promise<TextToSpeechResult> {
     if (!this.isConfigured()) {
       throw new Error(
         'Piper TTS is not configured. Set PIPER_TTS_PATH and PIPER_VOICE_MODEL_PATH in .env.'
       );
     }
 
-    const text = sanitizeTtsText(rawText);
+    const text = expandSpokenText(rawText);
     if (!text) {
       throw new Error('Cannot synthesize empty speech text.');
     }
@@ -313,12 +433,12 @@ export class WindowsSapiTtsAdapter implements TextToSpeechAdapter {
     });
   }
 
-  async synthesizeWav(rawText: string): Promise<TextToSpeechResult> {
+  async synthesizeWav(rawText: string, _language?: AiLanguageCode): Promise<TextToSpeechResult> {
     if (!this.isConfigured()) {
       throw new Error('Windows SAPI TTS is only available on Windows.');
     }
 
-    const text = sanitizeTtsText(rawText);
+    const text = expandSpokenText(rawText);
     if (!text) {
       throw new Error('Cannot synthesize empty speech text.');
     }

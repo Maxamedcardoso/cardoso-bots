@@ -3,6 +3,7 @@ import { createLogger } from '@cardoso/database';
 import { describe, expect, it } from 'vitest';
 import {
   computePcm16Rms,
+  expandSpokenText,
   isNoiseOrHallucinationTranscript,
   MusicQueueManager,
   pcm48kStereoToWav16kMono,
@@ -61,6 +62,11 @@ describe('@cardoso/voice Phase 5 Voice AI Pipeline & Copyright-Compliant Music',
     expect(isNoiseOrHallucinationTranscript('[BLANK_AUDIO]')).toBe(true);
     expect(isNoiseOrHallucinationTranscript('Thank you for watching.')).toBe(true);
     expect(isNoiseOrHallucinationTranscript('Asc walaal sidee tahay?')).toBe(false);
+
+    // Spoken text expansion prevents TTS from reading Somali chat shorthand letter-by-letter
+    expect(expandSpokenText('Wcs sxb, alx waan fcn!')).toBe(
+      'Wa calaykum salaam saaxiib, Alhamdulillah waan fiican!'
+    );
   });
 
   it('enforces visible consent, explicit listening permission, single-speaker pipeline, and stop/leave controls', async () => {
