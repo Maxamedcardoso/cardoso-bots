@@ -16,8 +16,9 @@ build/
 .env.test.local
 .env.production.local
 
-# Local Phase 1 runtime data & logs
+# Local runtime data & logs
 apps/api/data/
+apps/bot/data/
 logs/
 *.log
 npm-debug.log*
