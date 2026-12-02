@@ -47,7 +47,7 @@ async function bootstrap() {
   });
 
   const server = app.listen(config.port, '127.0.0.1', () => {
-    logger.info('CARDOSO BOTS API Phase 3 server started', {
+    logger.info('CARDOSO BOTS API server started', {
       url: `http://127.0.0.1:${config.port}`,
       environment: config.nodeEnv,
       storageEngine: botConfigStore.engine,
