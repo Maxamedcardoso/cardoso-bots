@@ -26,8 +26,11 @@ export interface GuildVoiceSessionState {
   speaking: boolean;
   joinedAt: string;
   lastActivityAt: string;
+  recentTurns: Array<{ speaker: string; said: string; reply: string }>;
   sink?: VoicePlaybackSink;
 }
+
+export type PublicVoiceSessionState = Omit<GuildVoiceSessionState, 'sink' | 'recentTurns'>;
 
 export interface VoiceTurnResult {
   transcript: string;
@@ -71,10 +74,10 @@ export class VoiceSessionManager {
     return this.sessions.has(guildId);
   }
 
-  getSession(guildId: string): Omit<GuildVoiceSessionState, 'sink'> | null {
+  getSession(guildId: string): PublicVoiceSessionState | null {
     const session = this.sessions.get(guildId);
     if (!session) return null;
-    const { sink: _sink, ...publicState } = session;
+    const { sink: _sink, recentTurns: _recentTurns, ...publicState } = session;
     return publicState;
   }
 
@@ -88,7 +91,7 @@ export class VoiceSessionManager {
     textChannelId: string;
     sink?: VoicePlaybackSink;
     autoListen?: boolean;
-  }): { session: Omit<GuildVoiceSessionState, 'sink'>; consentNotice: string } {
+  }): { session: PublicVoiceSessionState; consentNotice: string } {
     const existing = this.sessions.get(input.guildId);
     if (existing) {
       existing.sink?.destroy();
@@ -108,6 +111,7 @@ export class VoiceSessionManager {
       speaking: false,
       joinedAt: now,
       lastActivityAt: now,
+      recentTurns: [],
       sink: input.sink,
     };
 
@@ -139,7 +143,7 @@ export class VoiceSessionManager {
     };
   }
 
-  setListening(guildId: string, permitted: boolean): Omit<GuildVoiceSessionState, 'sink'> {
+  setListening(guildId: string, permitted: boolean): PublicVoiceSessionState {
     const session = this.sessions.get(guildId);
     if (!session) {
       throw new Error('CARDOSO VOICE AI is not currently in a voice channel in this server.');
@@ -156,7 +160,7 @@ export class VoiceSessionManager {
     return this.getSession(guildId)!;
   }
 
-  setMuted(guildId: string, muted: boolean): Omit<GuildVoiceSessionState, 'sink'> {
+  setMuted(guildId: string, muted: boolean): PublicVoiceSessionState {
     const session = this.sessions.get(guildId);
     if (!session) {
       throw new Error('CARDOSO VOICE AI is not currently in a voice channel in this server.');
@@ -237,12 +241,35 @@ export class VoiceSessionManager {
         return null;
       }
 
+      const recentContext =
+        session.recentTurns.length > 0
+          ? `Recent voice call context: ${session.recentTurns
+              .slice(-3)
+              .map((t) => `[User: "${t.said}" -> Cardoso: "${t.reply}"]`)
+              .join(' ')}`
+          : '';
+
+      const extraSystemInstruction = [
+        'LIVE VOICE CALL MODE: Understand minor speech-to-text transcription typos gracefully (especially Somali, Arabic, and accented English).',
+        'Answer immediately, accurately, and naturally in 1–2 short spoken sentences with zero markdown symbols or emojis so TTS sounds crisp and fast.',
+        recentContext,
+      ]
+        .filter(Boolean)
+        .join(' ');
+
       const ai = await this.aiEngine.chat({
         prompt: transcript,
         userId: input.userId,
         guildId: input.guildId,
         personality: input.personality ?? 'community',
+        extraSystemInstruction,
       });
+
+      // Keep strictly transient RAM-only in-call context (auto-cleared on /leave, never persisted)
+      session.recentTurns.push({ speaker: input.userId, said: transcript, reply: ai.reply });
+      if (session.recentTurns.length > 4) {
+        session.recentTurns.shift();
+      }
 
       const tts = await this.synthesizeWithFallback(ai.reply);
       session.speaking = true;

@@ -87,7 +87,10 @@ export class CentralAiEngine {
 
     const detectedLanguage = detectLanguage(guard.sanitizedPrompt);
     const personality = normalizePersonality(input.personality);
-    const systemPrompt = buildSystemPrompt(personality, detectedLanguage);
+    const baseSystemPrompt = buildSystemPrompt(personality, detectedLanguage);
+    const systemPrompt = input.extraSystemInstruction
+      ? `${baseSystemPrompt} ${input.extraSystemInstruction}`
+      : baseSystemPrompt;
 
     const guildScope = input.guildId ?? 'web-console';
     const history: AiChatMessage[] = this.memory.getHistory(guildScope, input.userId);

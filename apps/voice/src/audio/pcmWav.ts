@@ -30,6 +30,9 @@ export function pcm48kStereoToWav16kMono(pcm48kStereo: Buffer): Buffer {
   wav.write('data', 36, 'ascii');
   wav.writeUInt32LE(dataByteLength, 40);
 
+  const monoSamples = new Int16Array(outputSampleCount);
+  let peakAbs = 0;
+
   for (let i = 0; i < outputSampleCount; i++) {
     // Average 3 stereo frames for simple anti-aliasing downmix
     let sum = 0;
@@ -40,7 +43,17 @@ export function pcm48kStereoToWav16kMono(pcm48kStereo: Buffer): Buffer {
       sum += (left + right) / 2;
     }
     const sample = Math.max(-32768, Math.min(32767, Math.round(sum / 3)));
-    wav.writeInt16LE(sample, 44 + i * 2);
+    monoSamples[i] = sample;
+    const abs = Math.abs(sample);
+    if (abs > peakAbs) peakAbs = abs;
+  }
+
+  // Gentle automatic gain normalization for quiet laptop/headset mics (only when real speech > 250 peak)
+  const gain = peakAbs >= 250 && peakAbs < 24000 ? Math.min(4.0, 26000 / peakAbs) : 1.0;
+
+  for (let i = 0; i < outputSampleCount; i++) {
+    const boosted = Math.max(-32768, Math.min(32767, Math.round(monoSamples[i]! * gain)));
+    wav.writeInt16LE(boosted, 44 + i * 2);
   }
 
   return wav;

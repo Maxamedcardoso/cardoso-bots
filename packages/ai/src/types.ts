@@ -36,6 +36,7 @@ export interface AiChatInput {
   personality?: AiPersonalityId;
   allowOllamaFallback?: boolean;
   memoryRetentionDays?: number;
+  extraSystemInstruction?: string;
 }
 
 export interface AiChatOutput {

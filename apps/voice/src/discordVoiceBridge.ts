@@ -160,7 +160,7 @@ export class DiscordVoiceBridge {
       const opusStream = connection.receiver.subscribe(userId, {
         end: {
           behavior: EndBehaviorType.AfterSilence,
-          duration: 850,
+          duration: 1050,
         },
       });
 
