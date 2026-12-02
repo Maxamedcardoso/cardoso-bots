@@ -209,3 +209,88 @@ export interface PlatformEngineStatusResponse {
   jobs: BackgroundJobStatus[];
   timestamp: string;
 }
+
+export type AiLanguageCode = 'so' | 'en' | 'ar' | 'other';
+
+export type AiPersonalityId = 'helpful-global' | 'formal' | 'community' | 'coder';
+
+export interface AiProviderHealthItem {
+  name: string;
+  kind: 'gemini-free' | 'openai-compatible-free' | 'ollama-local';
+  model: string;
+  configured: boolean;
+  reachable: boolean;
+  note: string;
+}
+
+export interface AiEngineStatusResponse {
+  neverSilentPaidSwitch: true;
+  freeFirstNotice: string;
+  providers: AiProviderHealthItem[];
+  timestamp: string;
+}
+
+export interface AiChatTestResponse {
+  reply: string;
+  providerName: string;
+  providerKind: 'gemini-free' | 'openai-compatible-free' | 'ollama-local';
+  model: string;
+  detectedLanguage: AiLanguageCode;
+  usedFallback: boolean;
+  latencyMs: number;
+}
+
+export interface ModerationLogEntry {
+  id: string;
+  guildId: string;
+  action: 'WARN' | 'TIMEOUT' | 'KICK' | 'BAN' | 'ANTI_SPAM' | 'ANTI_RAID' | 'ANTI_PHISHING';
+  targetDiscordId: string;
+  actorDiscordId: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface TicketRecordSummary {
+  id: string;
+  guildId: string;
+  department: string;
+  subject: string;
+  creatorDiscordId: string;
+  assigneeDiscordId: string | null;
+  status: 'OPEN' | 'CLAIMED' | 'CLOSED';
+  feedbackRating: number | null;
+  createdAt: string;
+  closedAt: string | null;
+}
+
+export interface GamingProfileSummary {
+  guildId: string;
+  discordUserId: string;
+  username: string;
+  xp: number;
+  level: number;
+  messagesCount: number;
+  achievements: string[];
+  lastXpAt: string | null;
+}
+
+export interface ScheduledWorkflowSummary {
+  id: string;
+  guildId: string;
+  channelId: string;
+  intervalMinutes: number;
+  message: string;
+  enabled: boolean;
+  createdBy: string;
+  lastRunAt: string | null;
+  runCount: number;
+  createdAt: string;
+}
+
+export interface GuildActivityOverviewResponse {
+  guildId: string;
+  moderationLogs: ModerationLogEntry[];
+  tickets: TicketRecordSummary[];
+  leaderboard: GamingProfileSummary[];
+  workflows: ScheduledWorkflowSummary[];
+}

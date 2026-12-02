@@ -50,7 +50,7 @@ export function Footer() {
               />
               <span>
                 {apiOnline === true
-                  ? 'API Connected · Phase 3 Central Bot Engine Active'
+                  ? 'API Connected · Phase 4 Core Bots & AI Active'
                   : apiOnline === false
                     ? 'Catalog Mode (start API with npm run dev for live endpoints)'
                     : 'Checking API status...'}
@@ -122,7 +122,7 @@ export function Footer() {
 
         <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-slate-800/80 pt-6 text-xs text-slate-500 sm:flex-row sm:items-center">
           <p>{t.footer.rights}</p>
-          <p className="font-mono text-slate-400">v0.3.0 · Phase 3/8 Central Bot Engine</p>
+          <p className="font-mono text-slate-400">v0.4.0 · Phase 4/8 Core Bots &amp; AI</p>
         </div>
       </div>
     </footer>

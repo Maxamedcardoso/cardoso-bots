@@ -4,6 +4,9 @@ import {
   FREE_FIRST_MATRIX,
   getBotBySlug,
   type ActiveSessionInfo,
+  type AiChatTestResponse,
+  type AiEngineStatusResponse,
+  type AiPersonalityId,
   type AuthSessionResponse,
   type AuthUser,
   type BotDefinition,
@@ -36,8 +39,8 @@ function buildFallbackPlatformStatus(): PlatformStatusResponse {
   return {
     brand: 'CARDOSO BOTS',
     tagline: 'Intelligence That Brings Communities Together.',
-    version: '0.3.0',
-    currentPhase: 3,
+    version: '0.4.0',
+    currentPhase: 4,
     environment: 'static-preview',
     apiStatus: 'online',
     totalBotsCataloged: CARDOSO_BOTS.length,
@@ -361,4 +364,38 @@ export async function updateGuildBotConfig(
     throw new Error(extractApiError(body, 'Unable to save bot module settings.'));
   }
   return body.module;
+}
+
+export async function fetchAiEngineStatus(): Promise<AiEngineStatusResponse | null> {
+  try {
+    const response = await fetch('/api/ai/status', {
+      credentials: 'include',
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as Partial<AiEngineStatusResponse>;
+    if (!Array.isArray(data.providers)) return null;
+    return data as AiEngineStatusResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function sendAiChatTest(input: {
+  prompt: string;
+  personality: AiPersonalityId;
+}): Promise<AiChatTestResponse> {
+  const response = await fetch('/api/ai/chat', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const body = (await response.json().catch(() => ({}))) as Partial<AiChatTestResponse> & {
+    error?: string;
+    details?: Record<string, string[]>;
+  };
+  if (!response.ok || !body.reply) {
+    throw new Error(extractApiError(body, 'Central AI Engine could not respond right now.'));
+  }
+  return body as AiChatTestResponse;
 }

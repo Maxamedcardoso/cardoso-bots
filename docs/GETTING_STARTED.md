@@ -106,3 +106,28 @@ npm run db:down
    npm run dev:bot
    ```
 5. Open `http://127.0.0.1:5173/account` -> click **Configure Bots** on any connected server -> click **Invite Bot to Server**!
+
+## 7. Enabling Free-First Central AI & 7 Core Bots (Phase 4)
+
+All 7 Core Bots (`CARDOSO AI`, `TRANSLATOR`, `MODERATOR`, `WELCOME`, `TICKETS`, `GAMING`, `AUTOMATION`) run free locally:
+
+1. **Option 1 — Official Free-Tier Online AI (Recommended for Somali fluency, 0 credit card):**
+   Add 1 official `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey) (and optionally 1 free `GROQ_API_KEY` from Groq Console) to `.env`:
+   ```env
+   GEMINI_API_KEY=your_official_single_gemini_key
+   GEMINI_MODEL=gemini-2.5-flash
+   GROQ_API_KEY=
+   ```
+2. **Option 2 — 100% Free Offline Local AI Fallback (Ollama on 8GB RAM Windows):**
+   Pull a small 3B model once in PowerShell:
+   ```powershell
+   ollama pull qwen2.5:3b
+   ```
+   When online free quotas are reached or offline, CARDOSO AI automatically falls back to `http://127.0.0.1:11434` (`qwen2.5:3b`).
+3. **Deploy the new Phase 4 Discord Slash Commands** (`/ai`, `/translate`, `/mod`, `/welcome`, `/ticket`, `/rank`, `/leaderboard`, `/challenge`, `/auto`):
+   ```powershell
+   npm run bot:deploy
+   npm run dev:bot
+   ```
+4. Enable whichever bot modules you want per server via `/cardoso toggle bot:cardoso-ai enabled:true` or from `http://127.0.0.1:5173/account` -> **Configure Bots**!
+5. *(Optional)* To enable automatic chat XP, anti-spam/anti-phishing scanning, and auto-welcome on member join, enable **Message Content Intent** and **Server Members Intent** in Discord Developer Portal -> **Bot**, set `DISCORD_ENABLE_PRIVILEGED_INTENTS=true` in `.env`, and restart `npm run dev:bot`.

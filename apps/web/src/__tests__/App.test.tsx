@@ -372,4 +372,92 @@ describe('CARDOSO BOTS Phase 1 & Phase 2 Web Application', () => {
       expect(screen.getByText(/CARDOSO AI saved \(ENABLED\)/i)).toBeInTheDocument();
     });
   });
+
+  it('tests the Phase 4 Central AI Engine Playground in Somali on /account', async () => {
+    const user = userEvent.setup();
+
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/auth/me')) {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            discordOAuthConfigured: true,
+            discordRedirectUri: 'http://127.0.0.1:4000/api/auth/discord/callback',
+            sessionExpiresAt: '2026-12-08T16:00:00.000Z',
+            user: {
+              id: 'usr_p4_1',
+              email: 'owner@cardosobots.org',
+              displayName: 'Somali Owner',
+              role: 'USER',
+              discordAccount: null,
+              createdAt: '2026-12-01T16:00:00.000Z',
+              lastLoginAt: '2026-12-01T16:00:00.000Z',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/ai/status')) {
+        return new Response(
+          JSON.stringify({
+            neverSilentPaidSwitch: true,
+            freeFirstNotice: 'Free-First AI Chain active.',
+            providers: [
+              {
+                name: 'google-gemini-free',
+                kind: 'gemini-free',
+                model: 'gemini-2.5-flash',
+                configured: true,
+                reachable: true,
+                note: 'Configured with 1 official key.',
+              },
+            ],
+            timestamp: '2026-12-01T22:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/ai/chat') && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            reply: 'Waan ku salaamay walaal! CARDOSO AI waa diyaar.',
+            providerName: 'google-gemini-free',
+            providerKind: 'gemini-free',
+            model: 'gemini-2.5-flash',
+            detectedLanguage: 'so',
+            usedFallback: false,
+            latencyMs: 145,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/servers')) {
+        return new Response(
+          JSON.stringify({ discordConnected: false, guilds: [], syncedAt: null }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/auth/sessions')) {
+        return new Response(JSON.stringify({ sessions: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ status: 'ok', phase: 4 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    renderAt('/account');
+
+    const promptInput = await screen.findByLabelText(/Test Prompt/i);
+    await user.type(promptInput, 'Asc walaal sidee tahay?');
+    await user.click(screen.getByRole('button', { name: /Test Central AI Engine/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Waan ku salaamay walaal! CARDOSO AI waa diyaar\./i)).toBeInTheDocument();
+    });
+  });
 });

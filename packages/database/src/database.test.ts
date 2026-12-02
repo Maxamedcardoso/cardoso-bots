@@ -7,6 +7,7 @@ import {
   buildDiscordBotInviteUrl,
   createLogger,
   FileBotConfigStore,
+  FileFeatureDataStore,
   redactSensitiveData,
   type LogEntry,
 } from './index.js';
@@ -121,5 +122,62 @@ describe('@cardoso/database Phase 3 core primitives', () => {
     expect(invite).toContain('client_id=1577372228650012722');
     expect(invite).toContain('guild_id=guild-A');
     expect(invite).toContain('applications.commands');
+  });
+
+  it('persists tenant-isolated moderation logs, tickets, gaming XP with cooldowns, and workflows', async () => {
+    const featureStore = new FileFeatureDataStore(tempDir);
+
+    await featureStore.addModerationLog({
+      guildId: 'guild-A',
+      action: 'WARN',
+      targetDiscordId: 'u-bad-1',
+      actorDiscordId: 'u-mod-1',
+      reason: 'Spamming links',
+    });
+    expect(await featureStore.listModerationLogs('guild-A')).toHaveLength(1);
+    expect(await featureStore.listModerationLogs('guild-B')).toHaveLength(0);
+
+    const ticket = await featureStore.createTicket({
+      guildId: 'guild-A',
+      department: 'Technical',
+      subject: 'Need help configuring translator',
+      creatorDiscordId: 'u-1',
+    });
+    const claimed = await featureStore.claimTicket('guild-A', ticket.id, 'u-staff-1');
+    expect(claimed?.status).toBe('CLAIMED');
+    const closed = await featureStore.closeTicket('guild-A', ticket.id, 5);
+    expect(closed?.feedbackRating).toBe(5);
+
+    const firstXp = await featureStore.awardXp({
+      guildId: 'guild-A',
+      discordUserId: 'u-gamer-1',
+      username: 'SomaliGamer',
+      xpDelta: 120,
+      cooldownSeconds: 60,
+    });
+    expect(firstXp.awarded).toBe(true);
+    expect(firstXp.profile.level).toBe(2);
+
+    // Cooldown prevents spam XP immediately after
+    const spamXp = await featureStore.awardXp({
+      guildId: 'guild-A',
+      discordUserId: 'u-gamer-1',
+      username: 'SomaliGamer',
+      xpDelta: 120,
+      cooldownSeconds: 60,
+    });
+    expect(spamXp.awarded).toBe(false);
+
+    const wf = await featureStore.createWorkflow({
+      guildId: 'guild-A',
+      channelId: 'ch-1',
+      intervalMinutes: 60,
+      message: 'Friday community announcement!',
+      createdBy: 'u-admin-1',
+    });
+    expect(wf.enabled).toBe(true);
+    expect(await featureStore.listDueWorkflows()).toHaveLength(1);
+    await featureStore.markWorkflowRan('guild-A', wf.id);
+    expect(await featureStore.listDueWorkflows()).toHaveLength(0);
   });
 });

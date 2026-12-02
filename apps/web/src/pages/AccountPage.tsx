@@ -22,6 +22,7 @@ import type {
   PlatformEngineStatusResponse,
 } from '@cardoso/shared';
 import { useAuth } from '../auth/AuthContext';
+import { AiEnginePlayground } from '../components/AiEnginePlayground';
 import { CodeBlock } from '../components/CodeBlock';
 import { ServerBotConfigPanel } from '../components/ServerBotConfigPanel';
 import {
@@ -459,6 +460,8 @@ export function AccountPage() {
           onClose={() => setSelectedGuildId(null)}
         />
       )}
+
+      <AiEnginePlayground />
     </div>
   );
 }

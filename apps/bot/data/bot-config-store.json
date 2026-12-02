@@ -1,0 +1,13 @@
+{
+  "servers": [
+    {
+      "guildId": "1565252049673916517",
+      "name": "Maxamed's server",
+      "botPresent": true,
+      "memberCount": 3,
+      "joinedAt": "2026-12-01T18:32:54.455Z",
+      "updatedAt": "2026-12-01T18:32:54.455Z"
+    }
+  ],
+  "modules": []
+}

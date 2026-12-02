@@ -27,13 +27,15 @@
 - [x] Implement tenant-isolated per-server bot enable/disable & config API (`/api/servers/:guildId/bots`) + live UI panel (`Configure Bots` & `Invite Bot to Server`)
 - [x] Run `prisma validate`, `prisma generate`, 5-workspace build/typecheck, 28/28 tests, and update `DEVELOPMENT_STATUS.md`
 
-## Phase 4 — Core Bots & Free-First Central AI Engine (Next)
-- [ ] Build provider-based Central AI Engine (free-tier online adapter + local Ollama fallback)
-- [ ] Test Somali, English, and Arabic conversational quality & prompt-injection guardrails
-- [ ] Implement CARDOSO AI & CARDOSO TRANSLATOR modules
-- [ ] Implement CARDOSO MODERATOR, CARDOSO WELCOME, CARDOSO TICKETS, CARDOSO GAMING, and CARDOSO AUTOMATION
+## Phase 4 — Core Bots & Free-First Central AI Engine
+- [x] Build provider-based Central AI Engine (`@cardoso/ai`) with 1 official Gemini free-tier key + optional 1 Groq/OpenAI-compatible key + automatic Local Ollama fallback
+- [x] Verify Somali (including slang), English, and Arabic language detection, prompt-injection guardrails, per-user rate limits, and opt-in conversation memory
+- [x] Implement tenant-isolated `FileFeatureDataStore` in `@cardoso/database` for moderation logs, tickets, welcome, gaming XP, and automation workflows
+- [x] Implement all 7 Core Modular Bots (`CARDOSO AI`, `TRANSLATOR`, `MODERATOR`, `WELCOME`, `TICKETS`, `GAMING`, `AUTOMATION`) in `@cardoso/bot`
+- [x] Wire `/api/ai/status`, `/api/ai/chat`, `/api/ai/translate`, `/api/servers/:guildId/activity` and live `AiEnginePlayground` UI on `/account`
+- [x] Verify 6-workspace build/typecheck, 38/38 automated tests, live API smoke test, and update `DEVELOPMENT_STATUS.md`
 
-## Phase 5 — Voice AI & Authorized Music
+## Phase 5 — Voice AI & Authorized Music (Next)
 - [ ] Create independent `apps/voice` worker optimized for 8GB RAM laptops
 - [ ] Implement single-speaker Voice AI MVP (`@discordjs/voice` -> Whisper.cpp -> Central AI -> Piper TTS -> Playback)
 - [ ] Enforce mandatory visible consent notices, mute/stop controls, and zero default audio storage

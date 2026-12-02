@@ -48,20 +48,20 @@ export const DEVELOPMENT_PHASES: readonly DevelopmentPhase[] = [
     phase: 4,
     title: 'Phase 4 — Core Bots & Free-First AI Engine',
     somaliTitle: 'Marxaladda 4aad — Bot-yada Muhiimka ah & Mashiinka AI',
-    status: 'next',
+    status: 'completed',
     summary:
-      'Shared AI Engine (free-tier online + local Ollama fallback) powering CARDOSO AI, Moderator, Welcome, Tickets, Translator, Gaming, and Automation.',
+      'Shared Free-First Central AI Engine (single-key Gemini + Groq/OpenAI-compatible + Local Ollama fallback) powering CARDOSO AI, Translator, Moderator, Welcome, Tickets, Gaming, and Automation.',
     deliverables: [
-      'Central AI Engine with Somali/English/Arabic verification & Ollama fallback',
-      'CARDOSO AI & CARDOSO TRANSLATOR modules',
-      'CARDOSO MODERATOR, WELCOME, TICKETS, GAMING & AUTOMATION modules',
+      'Central AI Engine (@cardoso/ai) with Somali/English/Arabic detection, guardrails, opt-in memory & Ollama fallback',
+      'CARDOSO AI & CARDOSO TRANSLATOR live slash commands & web AI playground',
+      'CARDOSO MODERATOR, WELCOME, TICKETS, GAMING & AUTOMATION modular handlers + tenant-isolated data store',
     ],
   },
   {
     phase: 5,
     title: 'Phase 5 — Voice AI & Audio',
     somaliTitle: 'Marxaladda 5aad — Codka AI (Voice AI) & Muusigga',
-    status: 'planned',
+    status: 'next',
     summary:
       'Independent Voice AI pipeline (Discord Voice -> Whisper.cpp -> Central AI -> Piper TTS -> Playback) with strict consent controls and CARDOSO MUSIC.',
     deliverables: [

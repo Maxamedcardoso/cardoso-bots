@@ -1,30 +1,68 @@
-import type { BotConfigStore, StructuredLogger } from '@cardoso/database';
+import type { CentralAiEngine } from '@cardoso/ai';
+import type {
+  BotConfigStore,
+  FileFeatureDataStore,
+  StructuredLogger,
+} from '@cardoso/database';
 import type { BotDefinition } from '@cardoso/shared';
 import type { RESTPostAPIChatInputApplicationCommandsJSONBody } from 'discord.js';
 
 export interface CommandReplyPayload {
   content: string;
   ephemeral?: boolean;
+  withVerifyButton?: boolean;
+}
+
+export interface CommandUserOption {
+  id: string;
+  username: string;
 }
 
 /**
- * Minimal testable adapter over Discord.js ChatInputCommandInteraction so
- * modular command routing can be verified cleanly in Vitest without a live socket.
+ * Clean, testable adapter over Discord.js ChatInputCommandInteraction.
+ * Supports deferred replies for AI/translation calls and real moderation actions.
  */
 export interface CommandInteractionLike {
   commandName: string;
   guildId: string | null;
   guildName: string | null;
+  channelId: string | null;
   userId: string;
+  username: string;
   hasManageGuildPermission: boolean;
+  hasModerateMembersPermission: boolean;
   getSubcommand(): string | null;
   getStringOption(name: string): string | null;
   getBooleanOption(name: string): boolean | null;
+  getIntegerOption(name: string): number | null;
+  getUserOption(name: string): CommandUserOption | null;
+  getChannelIdOption(name: string): string | null;
+  getRoleIdOption(name: string): string | null;
+  deferReply(ephemeral?: boolean): Promise<void>;
   reply(payload: CommandReplyPayload): Promise<void>;
+  executeGuildModeration?: (input: {
+    action: 'TIMEOUT' | 'KICK' | 'BAN';
+    targetUserId: string;
+    reason: string;
+    durationMinutes?: number;
+  }) => Promise<string>;
+}
+
+export interface GuildMessageEventLike {
+  guildId: string;
+  channelId: string;
+  authorId: string;
+  authorUsername: string;
+  authorIsBot: boolean;
+  content: string;
+  deleteMessage?: () => Promise<void>;
+  sendChannelNotice?: (text: string) => Promise<void>;
 }
 
 export interface BotModuleContext {
   store: BotConfigStore;
+  featureStore: FileFeatureDataStore;
+  aiEngine: CentralAiEngine;
   logger: StructuredLogger;
   registeredModulesCount: number;
 }
@@ -37,4 +75,5 @@ export interface BotModulePlugin {
   onLoad?(ctx: BotModuleContext): Promise<void>;
   onUnload?(ctx: BotModuleContext): Promise<void>;
   handleCommand?(interaction: CommandInteractionLike, ctx: BotModuleContext): Promise<void>;
+  handleMessage?(event: GuildMessageEventLike, ctx: BotModuleContext): Promise<void>;
 }

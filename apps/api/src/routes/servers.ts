@@ -2,8 +2,13 @@ import { Router } from 'express';
 import {
   buildDiscordBotInviteUrl,
   type BotConfigStore,
+  type FileFeatureDataStore,
 } from '@cardoso/database';
-import type { ConnectedServersResponse, GuildBotConfigsResponse } from '@cardoso/shared';
+import type {
+  ConnectedServersResponse,
+  GuildActivityOverviewResponse,
+  GuildBotConfigsResponse,
+} from '@cardoso/shared';
 import { z } from 'zod';
 import { decryptSecret, encryptSecret } from '../auth/crypto.js';
 import type { DiscordOAuthClient } from '../auth/discordClient.js';
@@ -27,6 +32,7 @@ export interface ServersRouterDeps {
   config: ApiConfig;
   store: AuthStore;
   botConfigStore: BotConfigStore;
+  featureStore: FileFeatureDataStore;
   discordClient: DiscordOAuthClient;
 }
 
@@ -34,6 +40,7 @@ export function createServersRouter({
   config,
   store,
   botConfigStore,
+  featureStore,
   discordClient,
 }: ServersRouterDeps): Router {
   const router = Router();
@@ -209,6 +216,35 @@ export function createServersRouter({
           res.status(400).json({ error: error.message });
           return;
         }
+        next(error);
+      }
+    }
+  );
+
+  // Phase 4: Tenant-isolated server activity overview (moderation logs, tickets, XP leaderboard, workflows)
+  router.get(
+    '/:guildId/activity',
+    requireAuth,
+    requireGuildAccess,
+    async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const guildId = req.authorizedGuild!.guildId;
+        const [moderationLogs, tickets, leaderboard, workflows] = await Promise.all([
+          featureStore.listModerationLogs(guildId, undefined, 15),
+          featureStore.listTickets(guildId, 15),
+          featureStore.getLeaderboard(guildId, 10),
+          featureStore.listWorkflows(guildId),
+        ]);
+
+        const payload: GuildActivityOverviewResponse = {
+          guildId,
+          moderationLogs,
+          tickets,
+          leaderboard,
+          workflows,
+        };
+        res.json(payload);
+      } catch (error) {
         next(error);
       }
     }

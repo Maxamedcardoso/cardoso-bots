@@ -2,10 +2,12 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import { CentralAiEngine } from '@cardoso/ai';
 import {
   BackgroundJobScheduler,
   createLogger,
   FileBotConfigStore,
+  FileFeatureDataStore,
   PrismaBotConfigStore,
   type BotConfigStore,
   type StructuredLogger,
@@ -15,6 +17,7 @@ import { createAttachSessionMiddleware } from './auth/middleware.js';
 import { PrismaAuthStore } from './auth/prismaAuthStore.js';
 import { FileAuthStore, type AuthStore } from './auth/store.js';
 import { loadConfig, type ApiConfig } from './config.js';
+import { createAiRouter } from './routes/ai.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createBotsRouter } from './routes/bots.js';
 import { createHealthRouter } from './routes/health.js';
@@ -26,6 +29,8 @@ export interface CreateAppOptions extends Partial<ApiConfig> {
   disableRateLimit?: boolean;
   authStore?: AuthStore;
   botConfigStore?: BotConfigStore;
+  featureStore?: FileFeatureDataStore;
+  aiEngine?: CentralAiEngine;
   discordClient?: DiscordOAuthClient;
   logger?: StructuredLogger;
   jobScheduler?: BackgroundJobScheduler;
@@ -41,6 +46,8 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     });
   const authStore = options.authStore ?? new FileAuthStore(config.authDataDir);
   const botConfigStore = options.botConfigStore ?? new FileBotConfigStore(config.botDataDir);
+  const featureStore = options.featureStore ?? new FileFeatureDataStore(config.botDataDir);
+  const aiEngine = options.aiEngine ?? new CentralAiEngine({ logger });
   const discordClient = options.discordClient ?? new LiveDiscordOAuthClient();
   const jobScheduler = options.jobScheduler ?? new BackgroundJobScheduler(logger);
 
@@ -112,7 +119,6 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     );
   }
 
-  // Attach verified HttpOnly session & user context cleanly on every request
   app.use(createAttachSessionMiddleware(authStore));
 
   const prismaBotStore =
@@ -120,6 +126,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
 
   app.use('/api/health', createHealthRouter(botConfigStore.engine));
   app.use('/api/bots', createBotsRouter());
+  app.use('/api/ai', createAiRouter(aiEngine, options.disableRateLimit));
   app.use(
     '/api/platform',
     createPlatformRouter({
@@ -147,6 +154,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       config,
       store: authStore,
       botConfigStore,
+      featureStore,
       discordClient,
     })
   );

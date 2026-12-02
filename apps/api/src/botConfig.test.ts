@@ -30,10 +30,10 @@ describe('CARDOSO BOTS Phase 3 Central Bot Config & Engine API', () => {
     await fs.rm(tempDataDir, { recursive: true, force: true });
   });
 
-  it('GET /api/platform/engine returns Phase 3 telemetry, storageEngine, and registered background jobs', async () => {
+  it('GET /api/platform/engine returns Phase 4 telemetry, storageEngine, and registered background jobs', async () => {
     const res = await request(app).get('/api/platform/engine');
     expect(res.status).toBe(200);
-    expect(res.body.phase).toBe(3);
+    expect(res.body.phase).toBe(4);
     expect(res.body.registeredModulesCount).toBe(10);
     expect(res.body.storageEngine).toBe('local-file-fallback');
     expect(res.body.jobs.length).toBeGreaterThanOrEqual(2);

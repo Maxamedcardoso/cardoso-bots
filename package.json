@@ -1,8 +1,8 @@
 {
   "name": "cardoso-bots",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "CARDOSO BOTS — Global Modular AI & Discord Bot Ecosystem (Phase 3 Central Bot Engine)",
+  "description": "CARDOSO BOTS — Global Modular AI & Discord Bot Ecosystem (Phase 4 Core Bots & Central AI Engine)",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -23,9 +23,9 @@
     "db:validate": "prisma validate --schema=./packages/database/prisma/schema.prisma",
     "db:generate": "prisma generate --schema=./packages/database/prisma/schema.prisma",
     "db:push": "prisma db push --schema=./packages/database/prisma/schema.prisma",
-    "build": "npm --workspace=@cardoso/shared run build && npm --workspace=@cardoso/database run build && npm --workspace=@cardoso/api run build && npm --workspace=@cardoso/bot run build && npm --workspace=@cardoso/web run build",
-    "typecheck": "npm --workspace=@cardoso/shared run typecheck && npm --workspace=@cardoso/database run typecheck && npm --workspace=@cardoso/api run typecheck && npm --workspace=@cardoso/bot run typecheck && npm --workspace=@cardoso/web run typecheck",
-    "test": "npm --workspace=@cardoso/shared run test && npm --workspace=@cardoso/database run test && npm --workspace=@cardoso/api run test && npm --workspace=@cardoso/bot run test && npm --workspace=@cardoso/web run test"
+    "build": "npm --workspace=@cardoso/shared run build && npm --workspace=@cardoso/database run build && npm --workspace=@cardoso/ai run build && npm --workspace=@cardoso/api run build && npm --workspace=@cardoso/bot run build && npm --workspace=@cardoso/web run build",
+    "typecheck": "npm --workspace=@cardoso/shared run typecheck && npm --workspace=@cardoso/database run typecheck && npm --workspace=@cardoso/ai run typecheck && npm --workspace=@cardoso/api run typecheck && npm --workspace=@cardoso/bot run typecheck && npm --workspace=@cardoso/web run typecheck",
+    "test": "npm --workspace=@cardoso/shared run test && npm --workspace=@cardoso/database run test && npm --workspace=@cardoso/ai run test && npm --workspace=@cardoso/api run test && npm --workspace=@cardoso/bot run test && npm --workspace=@cardoso/web run test"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

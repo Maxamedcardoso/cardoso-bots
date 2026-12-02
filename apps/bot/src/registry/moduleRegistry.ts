@@ -1,4 +1,9 @@
-import type { BotConfigStore, StructuredLogger } from '@cardoso/database';
+import type { CentralAiEngine } from '@cardoso/ai';
+import type {
+  BotConfigStore,
+  FileFeatureDataStore,
+  StructuredLogger,
+} from '@cardoso/database';
 import {
   PermissionFlagsBits,
   SlashCommandBuilder,
@@ -8,6 +13,7 @@ import type {
   BotModuleContext,
   BotModulePlugin,
   CommandInteractionLike,
+  GuildMessageEventLike,
 } from './types.js';
 
 export function buildCoreEngineCommandJson(): RESTPostAPIChatInputApplicationCommandsJSONBody {
@@ -30,7 +36,9 @@ export function buildCoreEngineCommandJson(): RESTPostAPIChatInputApplicationCom
     .addSubcommand((sub) =>
       sub
         .setName('toggle')
-        .setDescription('Enable or disable a CARDOSO bot module for this server (Manage Server required)')
+        .setDescription(
+          'Enable or disable a CARDOSO bot module for this server (Manage Server required)'
+        )
         .addStringOption((opt) =>
           opt
             .setName('bot')
@@ -38,7 +46,10 @@ export function buildCoreEngineCommandJson(): RESTPostAPIChatInputApplicationCom
             .setRequired(true)
         )
         .addBooleanOption((opt) =>
-          opt.setName('enabled').setDescription('Turn module ON (true) or OFF (false)').setRequired(true)
+          opt
+            .setName('enabled')
+            .setDescription('Turn module ON (true) or OFF (false)')
+            .setRequired(true)
         )
     )
     .setDefaultMemberPermissions(PermissionFlagsBits.SendMessages)
@@ -49,11 +60,20 @@ export class ModularBotRegistry {
   private readonly modules = new Map<string, BotModulePlugin>();
   private readonly commandToModule = new Map<string, string>();
   private readonly store: BotConfigStore;
+  private readonly featureStore: FileFeatureDataStore;
+  private readonly aiEngine: CentralAiEngine;
   private readonly logger: StructuredLogger;
 
-  constructor(store: BotConfigStore, logger: StructuredLogger) {
-    this.store = store;
-    this.logger = logger;
+  constructor(deps: {
+    store: BotConfigStore;
+    featureStore: FileFeatureDataStore;
+    aiEngine: CentralAiEngine;
+    logger: StructuredLogger;
+  }) {
+    this.store = deps.store;
+    this.featureStore = deps.featureStore;
+    this.aiEngine = deps.aiEngine;
+    this.logger = deps.logger;
   }
 
   register(plugin: BotModulePlugin): void {
@@ -118,6 +138,26 @@ export class ModularBotRegistry {
       commands.push(...mod.commandsJson);
     }
     return commands;
+  }
+
+  async dispatchMessage(event: GuildMessageEventLike): Promise<void> {
+    if (event.authorIsBot) return;
+    const ctx = this.createContext();
+
+    for (const mod of this.modules.values()) {
+      if (!mod.handleMessage) continue;
+      const enabled = await this.store.isBotEnabled(event.guildId, mod.id);
+      if (!enabled) continue;
+      try {
+        await mod.handleMessage(event, ctx);
+      } catch (error) {
+        this.logger.error('Error in modular message handler', {
+          moduleId: mod.id,
+          guildId: event.guildId,
+          error,
+        });
+      }
+    }
   }
 
   async dispatchCommand(interaction: CommandInteractionLike): Promise<void> {
@@ -190,6 +230,8 @@ export class ModularBotRegistry {
   private createContext(): BotModuleContext {
     return {
       store: this.store,
+      featureStore: this.featureStore,
+      aiEngine: this.aiEngine,
       logger: this.logger,
       registeredModulesCount: this.modules.size,
     };
@@ -200,7 +242,7 @@ export class ModularBotRegistry {
 
     if (subcommand === 'ping') {
       await interaction.reply({
-        content: `CARDOSO Central Bot Engine online (Phase 3 · Storage: \`${this.store.engine}\` · Modules registered: **${this.modules.size}**).`,
+        content: `CARDOSO Central Bot Engine online (Phase 4 · Storage: \`${this.store.engine}\` · Modules registered: **${this.modules.size}**).`,
         ephemeral: true,
       });
       return;
@@ -219,7 +261,7 @@ export class ModularBotRegistry {
       const enabledCount = states.filter((s) => s.enabled).length;
       await interaction.reply({
         content: [
-          `**CARDOSO BOTS — Central Bot Engine (Phase 3)**`,
+          `**CARDOSO BOTS — Central Bot Engine (Phase 4)**`,
           `• Server: **${interaction.guildName ?? interaction.guildId}**`,
           `• Storage Engine: \`${this.store.engine}\``,
           `• Enabled Modules: **${enabledCount} / ${states.length}**`,

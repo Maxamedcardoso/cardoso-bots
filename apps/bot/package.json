@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@cardoso/ai": "*",
     "@cardoso/database": "*",
     "@cardoso/shared": "*",
     "discord.js": "^14.16.3",

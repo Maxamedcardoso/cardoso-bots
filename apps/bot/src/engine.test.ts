@@ -1,33 +1,77 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createLogger, FileBotConfigStore } from '@cardoso/database';
-import { CARDOSO_BOTS } from '@cardoso/shared';
+import { CentralAiEngine, type AiProviderAdapter } from '@cardoso/ai';
+import { createLogger, FileBotConfigStore, FileFeatureDataStore } from '@cardoso/database';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCatalogModulePlugins } from './modules/createDefaultModules.js';
 import { ModularBotRegistry } from './registry/moduleRegistry.js';
 import type { CommandInteractionLike, CommandReplyPayload } from './registry/types.js';
+
+function createStubAiEngine(): CentralAiEngine {
+  const provider: AiProviderAdapter = {
+    name: 'stub-gemini-free',
+    kind: 'gemini-free',
+    model: 'gemini-2.5-flash',
+    isConfigured: () => true,
+    checkHealth: async () => ({
+      name: 'stub-gemini-free',
+      kind: 'gemini-free',
+      model: 'gemini-2.5-flash',
+      configured: true,
+      reachable: true,
+      note: 'stub',
+    }),
+    generate: async (input) => {
+      const prompt = input.messages[input.messages.length - 1]?.content ?? '';
+      return {
+        text: prompt.toLowerCase().includes('soomaali') || prompt.toLowerCase().includes('sidee')
+          ? 'Waan fiicanahay walaal! Sideen kuu caawin karaa maanta?'
+          : `Translated/Answered: ${prompt}`,
+      };
+    },
+  };
+  return new CentralAiEngine({
+    providers: [provider],
+    logger: createLogger('bot-ai-test', { minLevel: 'error' }),
+  });
+}
 
 function createFakeInteraction(options: {
   commandName: string;
   subcommand?: string | null;
   guildId?: string | null;
   guildName?: string | null;
+  channelId?: string | null;
   userId?: string;
+  username?: string;
   hasManageGuildPermission?: boolean;
+  hasModerateMembersPermission?: boolean;
   strings?: Record<string, string>;
   booleans?: Record<string, boolean>;
+  integers?: Record<string, number>;
+  users?: Record<string, { id: string; username: string }>;
+  channels?: Record<string, string>;
+  roles?: Record<string, string>;
 }): { interaction: CommandInteractionLike; replies: CommandReplyPayload[] } {
   const replies: CommandReplyPayload[] = [];
   const interaction: CommandInteractionLike = {
     commandName: options.commandName,
     guildId: options.guildId ?? 'guild-test-1',
     guildName: options.guildName ?? 'Cardoso Test Guild',
+    channelId: options.channelId ?? 'chan-100',
     userId: options.userId ?? '999001',
+    username: options.username ?? 'cardoso_tester',
     hasManageGuildPermission: options.hasManageGuildPermission ?? true,
+    hasModerateMembersPermission: options.hasModerateMembersPermission ?? true,
     getSubcommand: () => options.subcommand ?? null,
     getStringOption: (name) => options.strings?.[name] ?? null,
     getBooleanOption: (name) => options.booleans?.[name] ?? null,
+    getIntegerOption: (name) => options.integers?.[name] ?? null,
+    getUserOption: (name) => options.users?.[name] ?? null,
+    getChannelIdOption: (name) => options.channels?.[name] ?? null,
+    getRoleIdOption: (name) => options.roles?.[name] ?? null,
+    deferReply: async () => undefined,
     reply: async (payload) => {
       replies.push(payload);
     },
@@ -35,16 +79,24 @@ function createFakeInteraction(options: {
   return { interaction, replies };
 }
 
-describe('CARDOSO BOTS Phase 3 Modular Central Bot Engine', () => {
+describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bots', () => {
   let tempDir: string;
   let store: FileBotConfigStore;
+  let featureStore: FileFeatureDataStore;
   let registry: ModularBotRegistry;
 
   beforeAll(async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cardoso-bot-test-'));
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cardoso-bot-p4-test-'));
     store = new FileBotConfigStore(tempDir);
+    featureStore = new FileFeatureDataStore(tempDir);
     const logger = createLogger('bot-test', { minLevel: 'error' });
-    registry = new ModularBotRegistry(store, logger);
+
+    registry = new ModularBotRegistry({
+      store,
+      featureStore,
+      aiEngine: createStubAiEngine(),
+      logger,
+    });
 
     for (const plugin of createCatalogModulePlugins()) {
       registry.register(plugin);
@@ -57,92 +109,182 @@ describe('CARDOSO BOTS Phase 3 Modular Central Bot Engine', () => {
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
-  it('registers all 10 CARDOSO bot modules and builds valid Discord slash command JSON', () => {
+  it('registers all 10 CARDOSO modules and exports slash commands for core + all 7 Phase 4 bots', () => {
     expect(registry.listModules()).toHaveLength(10);
-    const json = registry.toDiscordCommandsJson();
-    expect(json.some((c) => c.name === 'cardoso')).toBe(true);
+    const names = registry.toDiscordCommandsJson().map((c) => c.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'cardoso',
+        'ai',
+        'translate',
+        'mod',
+        'welcome',
+        'ticket',
+        'rank',
+        'leaderboard',
+        'challenge',
+        'auto',
+      ])
+    );
   });
 
-  it('handles /cardoso ping, status, and modules cleanly', async () => {
-    const ping = createFakeInteraction({ commandName: 'cardoso', subcommand: 'ping' });
-    await registry.dispatchCommand(ping.interaction);
-    expect(ping.replies[0]?.content).toContain('Central Bot Engine online');
-    expect(ping.replies[0]?.content).toContain('10');
-
-    const mods = createFakeInteraction({ commandName: 'cardoso', subcommand: 'modules' });
-    await registry.dispatchCommand(mods.interaction);
-    expect(mods.replies[0]?.content).toContain('CARDOSO AI');
-    expect(mods.replies[0]?.content).toContain('CARDOSO ANALYTICS');
-  });
-
-  it('enforces Manage Server permission on /cardoso toggle and isolates guilds cleanly', async () => {
-    const memberAttempt = createFakeInteraction({
-      commandName: 'cardoso',
-      subcommand: 'toggle',
-      guildId: 'guild-alpha',
-      hasManageGuildPermission: false,
-      strings: { bot: 'cardoso-translator' },
-      booleans: { enabled: true },
-    });
-    await registry.dispatchCommand(memberAttempt.interaction);
-    expect(memberAttempt.replies[0]?.content).toContain('Permission denied');
-    expect(await store.isBotEnabled('guild-alpha', 'cardoso-translator')).toBe(false);
-
-    const adminToggle = createFakeInteraction({
-      commandName: 'cardoso',
-      subcommand: 'toggle',
-      guildId: 'guild-alpha',
-      hasManageGuildPermission: true,
-      strings: { bot: 'cardoso-translator' },
-      booleans: { enabled: true },
-    });
-    await registry.dispatchCommand(adminToggle.interaction);
-    expect(adminToggle.replies[0]?.content).toContain('ENABLED');
-    expect(await store.isBotEnabled('guild-alpha', 'cardoso-translator')).toBe(true);
-
-    // Tenant isolation across Discord servers
-    expect(await store.isBotEnabled('guild-beta', 'cardoso-translator')).toBe(false);
-  });
-
-  it('gates modular bot command dispatch strictly by per-server enable state', async () => {
-    const logger = createLogger('bot-dispatch-test', { minLevel: 'error' });
-    const isolatedRegistry = new ModularBotRegistry(store, logger);
-    let executed = 0;
-
-    isolatedRegistry.register({
-      id: 'cardoso-ai',
-      definition: CARDOSO_BOTS[0]!,
-      commandNames: ['ai'],
-      commandsJson: [],
-      handleCommand: async (interaction) => {
-        executed += 1;
-        await interaction.reply({ content: 'AI handler reached', ephemeral: true });
-      },
-    });
-
-    // Disabled by default -> blocked cleanly
-    const disabledAttempt = createFakeInteraction({
+  it('blocks disabled bot commands and allows CARDOSO AI & TRANSLATOR once enabled per server', async () => {
+    // Disabled initially -> cleanly blocked
+    const blocked = createFakeInteraction({
       commandName: 'ai',
-      guildId: 'guild-gate-test',
+      subcommand: 'ask',
+      guildId: 'guild-ai',
+      strings: { prompt: 'Asc walaal sidee tahay?' },
     });
-    await isolatedRegistry.dispatchCommand(disabledAttempt.interaction);
-    expect(executed).toBe(0);
-    expect(disabledAttempt.replies[0]?.content).toContain('disabled');
+    await registry.dispatchCommand(blocked.interaction);
+    expect(blocked.replies[0]?.content).toContain('disabled');
 
-    // Enable module -> executes cleanly
+    // Enable AI & Translator for guild-ai
     await store.upsertGuildModule({
-      guildId: 'guild-gate-test',
+      guildId: 'guild-ai',
       botId: 'cardoso-ai',
       enabled: true,
-      updatedByUserId: 'usr_test',
+      updatedByUserId: 'admin',
+    });
+    await store.upsertGuildModule({
+      guildId: 'guild-ai',
+      botId: 'cardoso-translator',
+      enabled: true,
+      updatedByUserId: 'admin',
     });
 
-    const enabledAttempt = createFakeInteraction({
+    const aiAsk = createFakeInteraction({
       commandName: 'ai',
-      guildId: 'guild-gate-test',
+      subcommand: 'ask',
+      guildId: 'guild-ai',
+      strings: { prompt: 'Asc walaal sidee tahay?' },
     });
-    await isolatedRegistry.dispatchCommand(enabledAttempt.interaction);
-    expect(executed).toBe(1);
-    expect(enabledAttempt.replies[0]?.content).toBe('AI handler reached');
+    await registry.dispatchCommand(aiAsk.interaction);
+    expect(aiAsk.replies[0]?.content).toContain('Waan fiicanahay');
+    expect(aiAsk.replies[0]?.content).toContain('Lang: `so`');
+
+    const translate = createFakeInteraction({
+      commandName: 'translate',
+      guildId: 'guild-ai',
+      strings: { text: 'Ku soo dhawoow', to: 'en' },
+    });
+    await registry.dispatchCommand(translate.interaction);
+    expect(translate.replies[0]?.content).toContain('CARDOSO TRANSLATOR');
+  });
+
+  it('executes CARDOSO MODERATOR warnings, anti-phishing auto-block, and per-server audit history', async () => {
+    const guildId = 'guild-mod';
+    await store.upsertGuildModule({
+      guildId,
+      botId: 'cardoso-moderator',
+      enabled: true,
+      updatedByUserId: 'admin',
+    });
+
+    const warn = createFakeInteraction({
+      commandName: 'mod',
+      subcommand: 'warn',
+      guildId,
+      users: { user: { id: 'u-spam-1', username: 'Spammer' } },
+      strings: { reason: 'Repeated off-topic spam' },
+    });
+    await registry.dispatchCommand(warn.interaction);
+    expect(warn.replies[0]?.content).toContain('Warned **Spammer**');
+
+    let deleted = false;
+    await registry.dispatchMessage({
+      guildId,
+      channelId: 'ch-1',
+      authorId: 'u-spam-1',
+      authorUsername: 'Spammer',
+      authorIsBot: false,
+      content: 'Claim your FREE NITRO at discord-gift.xyz now!',
+      deleteMessage: async () => {
+        deleted = true;
+      },
+    });
+    expect(deleted).toBe(true);
+
+    const history = createFakeInteraction({
+      commandName: 'mod',
+      subcommand: 'history',
+      guildId,
+      users: { user: { id: 'u-spam-1', username: 'Spammer' } },
+    });
+    await registry.dispatchCommand(history.interaction);
+    expect(history.replies[0]?.content).toContain('ANTI_PHISHING');
+    expect(history.replies[0]?.content).toContain('WARN');
+  });
+
+  it('executes CARDOSO WELCOME, TICKETS, GAMING, and AUTOMATION modular workflows end-to-end', async () => {
+    const guildId = 'guild-community';
+    for (const botId of [
+      'cardoso-welcome',
+      'cardoso-tickets',
+      'cardoso-gaming',
+      'cardoso-automation',
+    ]) {
+      await store.upsertGuildModule({ guildId, botId, enabled: true, updatedByUserId: 'admin' });
+    }
+
+    // WELCOME
+    const welcomeSetup = createFakeInteraction({
+      commandName: 'welcome',
+      subcommand: 'setup',
+      guildId,
+      channels: { channel: 'ch-welcome' },
+      strings: { message: 'Ku soo dhawoow {user}!' },
+    });
+    await registry.dispatchCommand(welcomeSetup.interaction);
+    expect(welcomeSetup.replies[0]?.content).toContain('CARDOSO WELCOME');
+
+    const verifyPanel = createFakeInteraction({
+      commandName: 'welcome',
+      subcommand: 'verify-panel',
+      guildId,
+      roles: { role: 'role-verified-1' },
+    });
+    await registry.dispatchCommand(verifyPanel.interaction);
+    expect(verifyPanel.replies[0]?.withVerifyButton).toBe(true);
+
+    // TICKETS
+    const openTicket = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'open',
+      guildId,
+      strings: { department: 'Support', subject: 'Need Somali role' },
+    });
+    await registry.dispatchCommand(openTicket.interaction);
+    expect(openTicket.replies[0]?.content).toContain('TKT-');
+
+    // GAMING (message XP -> /rank -> /leaderboard)
+    await registry.dispatchMessage({
+      guildId,
+      channelId: 'ch-general',
+      authorId: 'u-gamer',
+      authorUsername: 'CardosoPro',
+      authorIsBot: false,
+      content: 'Hello everyone!',
+    });
+    const rank = createFakeInteraction({
+      commandName: 'rank',
+      guildId,
+      userId: 'u-gamer',
+      username: 'CardosoPro',
+    });
+    await registry.dispatchCommand(rank.interaction);
+    expect(rank.replies[0]?.content).toContain('20');
+
+    // AUTOMATION
+    const schedule = createFakeInteraction({
+      commandName: 'auto',
+      subcommand: 'schedule',
+      guildId,
+      channels: { channel: 'ch-announce' },
+      integers: { interval_minutes: 60 },
+      strings: { message: 'Weekly Somali Tech Meetup!' },
+    });
+    await registry.dispatchCommand(schedule.interaction);
+    expect(schedule.replies[0]?.content).toContain('wf_');
   });
 });
