@@ -106,7 +106,7 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
 
   afterAll(async () => {
     await registry.shutdownAll();
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 3 });
   });
 
   it('registers all 11 CARDOSO modules and exports slash commands for core + modular bots', () => {

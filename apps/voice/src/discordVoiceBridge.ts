@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import {
   AudioPlayerStatus,
@@ -17,6 +18,7 @@ import type { StructuredLogger } from '@cardoso/database';
 import type { DiscordGatewayAdapterCreator } from '@discordjs/voice';
 import OpusScript from 'opusscript';
 import { computePcm16Rms, wavToPcm48kStereo } from './audio/pcmWav.js';
+import { resolveFfmpegExecutable } from './music/discordMusicPlayer.js';
 import type { VoicePlaybackSink, VoiceSessionManager } from './pipeline/voiceSessionManager.js';
 
 export interface DiscordVoiceJoinParams {
@@ -159,7 +161,48 @@ export class DiscordVoiceBridge {
 
     const sink: VoicePlaybackSink = {
       playWav: async (wavBuffer: Buffer) => {
-        // Pure-TS WAV -> 48kHz stereo PCM allows StreamType.Raw playback via opusscript
+        const ffmpegBin = resolveFfmpegExecutable();
+        if (ffmpegBin) {
+          // Encode WAV directly to Ogg/Opus via FFmpeg libopus (zero @discordjs/opus addon required!)
+          const proc = spawn(
+            ffmpegBin,
+            [
+              '-i',
+              'pipe:0',
+              '-loglevel',
+              'error',
+              '-c:a',
+              'libopus',
+              '-b:a',
+              '64k',
+              '-ar',
+              '48000',
+              '-ac',
+              '2',
+              '-f',
+              'ogg',
+              'pipe:1',
+            ],
+            { stdio: ['pipe', 'pipe', 'ignore'] }
+          );
+          proc.stdin.on('error', () => undefined);
+          proc.stdin.end(wavBuffer);
+          const resource = createAudioResource(proc.stdout, {
+            inputType: StreamType.OggOpus,
+            inlineVolume: false,
+          });
+          player.play(resource);
+          await entersState(player, AudioPlayerStatus.Playing, 5_000).catch(() => undefined);
+          await entersState(player, AudioPlayerStatus.Idle, 60_000).catch(() => undefined);
+          try {
+            proc.kill('SIGKILL');
+          } catch {
+            // already exited
+          }
+          return;
+        }
+
+        // Pure-TS fallback if FFmpeg is unavailable
         const rawPcm48k = wavToPcm48kStereo(wavBuffer);
         const resource = rawPcm48k
           ? createAudioResource(Readable.from([rawPcm48k]), {

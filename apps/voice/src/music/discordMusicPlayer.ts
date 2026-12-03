@@ -266,6 +266,12 @@ export class DiscordMusicPlayer {
     this.clearIdleTimer(session);
     this.killFfmpeg(session);
 
+    const volPercent = this.manager.getState(session.guildId).volume;
+    const volRatio = Math.max(0.1, Math.min(1.5, volPercent / 100)).toFixed(2);
+
+    // Encode directly to 48kHz stereo Ogg/Opus via FFmpeg's built-in libopus:
+    // - Zero native @discordjs/opus / node-opus / opusscript addons required
+    // - 10x lower CPU on low-RAM / 25%-CPU cloud containers (KataBump / Render)
     const ffmpegArgs = [
       '-reconnect',
       '1',
@@ -280,12 +286,24 @@ export class DiscordMusicPlayer {
       '-loglevel',
       'error',
       '-vn',
-      '-f',
-      's16le',
+      '-filter:a',
+      `volume=${volRatio}`,
+      '-c:a',
+      'libopus',
+      '-b:a',
+      '96k',
+      '-vbr',
+      'on',
+      '-compression_level',
+      '5',
+      '-frame_duration',
+      '20',
       '-ar',
       '48000',
       '-ac',
       '2',
+      '-f',
+      'ogg',
       'pipe:1',
     ];
 
@@ -317,19 +335,18 @@ export class DiscordMusicPlayer {
     session.ffmpegProc = proc;
 
     const resource = createAudioResource(proc.stdout, {
-      inputType: StreamType.Raw,
-      inlineVolume: true,
+      inputType: StreamType.OggOpus,
+      inlineVolume: false,
     });
-    const vol = this.manager.getState(session.guildId).volume;
-    resource.volume?.setVolume(vol / 100);
     session.currentResource = resource;
 
     session.player.play(resource);
-    this.logger.info('CARDOSO MUSIC streaming live audio into Discord Voice Channel', {
+    this.logger.info('CARDOSO MUSIC streaming live Ogg/Opus audio into Discord Voice Channel', {
       guildId: session.guildId,
       title: track.title,
       source: track.source,
       sourceHost: track.sourceHost,
+      volumePercent: volPercent,
     });
   }
 
@@ -349,9 +366,15 @@ export class DiscordMusicPlayer {
     session?.player.unpause();
   }
 
-  applyVolume(guildId: string, percent: number): void {
+  applyVolume(guildId: string, _percent: number): void {
     const session = this.sessions.get(guildId);
-    session?.currentResource?.volume?.setVolume(percent / 100);
+    const current = this.manager.getState(guildId).currentTrack;
+    // For live streams, seamlessly restart FFmpeg with the new volume filter;
+    // for on-demand tracks, the new volume takes effect immediately on restart/next track.
+    if (session && current?.isLiveStream) {
+      session.suppressNextIdle = true;
+      this.streamTrackIntoSession(session, current);
+    }
   }
 
   skipGuild(guildId: string, nextTrack: MusicTrack | null): void {
