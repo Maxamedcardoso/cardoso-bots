@@ -3,10 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { CentralAiEngine, type AiProviderAdapter } from '@cardoso/ai';
 import { createLogger, FileBotConfigStore, FileFeatureDataStore } from '@cardoso/database';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createCatalogModulePlugins } from './modules/createDefaultModules.js';
 import { ModularBotRegistry } from './registry/moduleRegistry.js';
-import type { CommandInteractionLike, CommandReplyPayload } from './registry/types.js';
+import type {
+  CommandInteractionLike,
+  CommandReplyPayload,
+} from './registry/types.js';
 
 function createStubAiEngine(): CentralAiEngine {
   const provider: AiProviderAdapter = {
@@ -422,7 +425,7 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     });
     await registry.dispatchCommand(goodMusic.interaction);
     expect(goodMusic.replies[0]?.content).toContain('Now Playing');
-  }, 15_000);
+  }, 30_000);
 
   it('executes Phase 6 CARDOSO ANALYTICS (Bot #10) overview & moderation reports cleanly', async () => {
     const guildId = 'guild-analytics-p6';
@@ -458,5 +461,199 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     });
     await registry.dispatchCommand(analyticsMod.interaction);
     expect(analyticsMod.replies[0]?.content).toContain('CARDOSO ANALYTICS — Moderation & Support (30d)');
+  }, 15_000);
+
+  it('supports universal !prefix & top-level /slash music commands, Somali search, and playback confirmation gate', async () => {
+    const guildId = 'guild-music-universal';
+    await store.upsertGuildModule({
+      guildId,
+      botId: 'cardoso-music',
+      enabled: true,
+      updatedByUserId: 'admin',
+    });
+
+    // 1. All top-level music slash commands are registered cleanly
+    const names = registry.toDiscordCommandsJson().map((c) => c.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'music',
+        'play',
+        'search',
+        'pause',
+        'resume',
+        'skip',
+        'stop',
+        'queue',
+        'nowplaying',
+        'volume',
+        'remove',
+        'clear',
+        'loop',
+        'shuffle',
+        'lyrics',
+      ])
+    );
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('itunes.apple.com/search')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                trackId: 901,
+                trackName: 'Macaanow',
+                artistName: 'Nimco Dareen',
+                artworkUrl100: 'https://is1-ssl.mzstatic.com/image/100x100bb.jpg',
+                trackTimeMillis: 206000,
+                trackViewUrl: 'https://music.apple.com/track/901',
+                previewUrl: 'https://audio-ssl.itunes.apple.com/macaanow.m4a',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('api.deezer.com/search')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 902,
+                title: 'Baydhabo',
+                duration: 328,
+                preview: 'https://cdnt-preview.dzcdn.net/baydhabo.mp3',
+                link: 'https://www.deezer.com/track/902',
+                artist: { name: 'Xasan Aadan Samatar' },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('lrclib.net/api/search')) {
+        return new Response(
+          JSON.stringify([
+            {
+              trackName: 'Shape of You',
+              artistName: 'Ed Sheeran',
+              plainLyrics: 'The club is not the best place to find a lover...',
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    });
+
+    try {
+      // 2. If voice player rejects before playback confirmation, bot MUST NOT announce Now Playing
+      const failedPlayReplies: CommandReplyPayload[] = [];
+      await registry.dispatchMessage({
+        guildId,
+        channelId: 'ch-music',
+        authorId: 'u-dj-1',
+        authorUsername: 'SomaliDJ',
+        authorIsBot: false,
+        content: '!play Nimco Dareen',
+        sendRichReply: async (p) => {
+          failedPlayReplies.push(p);
+        },
+        playMusicInCurrentVoiceChannel: async () => {
+          throw new Error('Audio stream timed out waiting for playback confirmation.');
+        },
+      });
+      expect(failedPlayReplies[0]?.content).toContain('timed out');
+      expect(failedPlayReplies[0]?.embed).toBeUndefined();
+      expect(registry.getMusicManager().getState(guildId).currentTrack).toBeNull();
+
+      // 3. Confirmed playback announces Now Playing with artist, provider, duration, status, thumbnail, and source link
+      const playReplies: CommandReplyPayload[] = [];
+      await registry.dispatchMessage({
+        guildId,
+        channelId: 'ch-music',
+        authorId: 'u-dj-1',
+        authorUsername: 'SomaliDJ',
+        authorIsBot: false,
+        content: '!play Nimco Dareen',
+        sendRichReply: async (p) => {
+          playReplies.push(p);
+        },
+        playMusicInCurrentVoiceChannel: async () => ({ voiceChannelId: 'vc-somali' }),
+      });
+      const npEmbed = playReplies[0]?.embed;
+      expect(npEmbed?.title).toBe('Macaanow');
+      expect(npEmbed?.thumbnailUrl).toContain('300x300bb');
+      expect(npEmbed?.fields?.some((f) => f.value.includes('Nimco Dareen'))).toBe(true);
+      expect(npEmbed?.fields?.some((f) => f.value.includes('30s Official Preview'))).toBe(true);
+      expect(npEmbed?.fields?.some((f) => f.value.includes('https://music.apple.com/track/901'))).toBe(true);
+
+      // 4. Queue second song via /play slash command, inspect !queue, !shuffle, !remove, !volume, !loop, !lyrics, !stop
+      const secondPlay = createFakeInteraction({
+        commandName: 'play',
+        guildId,
+        strings: { song: 'Xasan Aadan Samatar' },
+      });
+      await registry.dispatchCommand(secondPlay.interaction);
+      expect(secondPlay.replies[0]?.embed?.title).toBe('Baydhabo');
+
+      const volReplies: CommandReplyPayload[] = [];
+      await registry.dispatchMessage({
+        guildId,
+        channelId: 'ch-music',
+        authorId: 'u-dj-1',
+        authorUsername: 'SomaliDJ',
+        authorIsBot: false,
+        content: '!volume 55',
+        sendRichReply: async (p) => {
+          volReplies.push(p);
+        },
+      });
+      expect(volReplies[0]?.content).toContain('55%');
+
+      const loopReplies: CommandReplyPayload[] = [];
+      await registry.dispatchMessage({
+        guildId,
+        channelId: 'ch-music',
+        authorId: 'u-dj-1',
+        authorUsername: 'SomaliDJ',
+        authorIsBot: false,
+        content: '!loop',
+        sendRichReply: async (p) => {
+          loopReplies.push(p);
+        },
+      });
+      expect(loopReplies[0]?.content).toContain('TRACK');
+
+      const lyricsReplies: CommandReplyPayload[] = [];
+      await registry.dispatchMessage({
+        guildId,
+        channelId: 'ch-music',
+        authorId: 'u-dj-1',
+        authorUsername: 'SomaliDJ',
+        authorIsBot: false,
+        content: '!lyrics Shape of You',
+        sendRichReply: async (p) => {
+          lyricsReplies.push(p);
+        },
+      });
+      expect(lyricsReplies[0]?.embed?.description).toContain('best place');
+
+      const stopReplies: CommandReplyPayload[] = [];
+      await registry.dispatchMessage({
+        guildId,
+        channelId: 'ch-music',
+        authorId: 'u-dj-1',
+        authorUsername: 'SomaliDJ',
+        authorIsBot: false,
+        content: '!stop',
+        sendRichReply: async (p) => {
+          stopReplies.push(p);
+        },
+      });
+      expect(stopReplies[0]?.content).toContain('stopped playback');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   }, 15_000);
 });

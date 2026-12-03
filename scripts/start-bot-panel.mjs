@@ -85,8 +85,10 @@ function needsBotBuild() {
   const distMtime = fs.statSync(botEntry).mtimeMs;
   const srcMtime = Math.max(
     getLatestMtimeMs(path.join(repoRoot, 'apps', 'bot', 'src')),
+    getLatestMtimeMs(path.join(repoRoot, 'apps', 'voice', 'src')),
     getLatestMtimeMs(path.join(repoRoot, 'packages', 'ai', 'src')),
-    getLatestMtimeMs(path.join(repoRoot, 'packages', 'database', 'src'))
+    getLatestMtimeMs(path.join(repoRoot, 'packages', 'database', 'src')),
+    getLatestMtimeMs(path.join(repoRoot, 'packages', 'shared', 'src'))
   );
   return srcMtime > distMtime + 2000;
 }

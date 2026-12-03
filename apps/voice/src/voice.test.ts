@@ -1,22 +1,39 @@
 import { CentralAiEngine, type AiProviderAdapter } from '@cardoso/ai';
 import { createLogger } from '@cardoso/database';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  AudiusMusicProvider,
+  buildSearchPlan,
   buildSurahAudioUrl,
   computePcm16Rms,
+  deduplicateAndRankResults,
+  DeezerMusicProvider,
+  detectMusicQueryLanguage,
   expandSpokenText,
   findQuranSurah,
   formatDuration,
+  InternetArchiveMusicProvider,
   isNoiseOrHallucinationTranscript,
+  ItunesMusicProvider,
+  JamendoMusicProvider,
+  MusicPlaybackUnavailableError,
   MusicQueueManager,
+  parseIso8601DurationSeconds,
   pcm48kStereoToWav16kMono,
   QURAN_RECITERS,
   QURAN_SURAHS,
   RADIO_PRESETS,
+  RadioBrowserMusicProvider,
   resolveMusicInput,
+  scoreTrackRelevance,
+  searchAuthorizedLyrics,
+  SoundCloudAuthorizedProvider,
+  UniversalMusicSearchEngine,
   validateAuthorizedAudioSource,
   VoiceSessionManager,
   wavToPcm48kStereo,
+  YouTubeDataApiProvider,
+  type MusicProviderAdapter,
   type SpeechToTextAdapter,
   type TextToSpeechAdapter,
   type VoicePlaybackSink,
@@ -288,5 +305,370 @@ describe('@cardoso/voice Phase 5 Voice AI Pipeline & Copyright-Compliant Music',
     const url = buildSurahAudioUrl('alafasy', 36);
     expect(url).toBe('https://download.quranicaudio.com/quran/mishaari_raashid_al_3afaasee/036.mp3');
     expect(validateAuthorizedAudioSource(url).allowed).toBe(true);
+  });
+
+  it('supports Universal Music Engine smart multilingual search, Somali transliterations, typo matching, and strict relevance filtering', () => {
+    // 1. Language detection & Somali Unicode preservation
+    expect(detectMusicQueryLanguage('Xasan Aadan Samatar')).toBe('so');
+    expect(detectMusicQueryLanguage('Nimco Dareen')).toBe('so');
+    expect(detectMusicQueryLanguage('أغاني عربية رومانسية')).toBe('ar');
+    expect(detectMusicQueryLanguage('Türkçe müzik')).toBe('tr');
+    expect(detectMusicQueryLanguage('Hindi bollywood songs')).toBe('hi');
+    expect(detectMusicQueryLanguage('Shape of You')).toBe('en');
+
+    // 2. Transliteration variants keep original first and add Hassan/Adan/Aden equivalents
+    const samatarPlan = buildSearchPlan('Xasan Aadan Samatar');
+    expect(samatarPlan.variants[0]).toBe('Xasan Aadan Samatar');
+    expect(samatarPlan.variants.some((v) => /hassan/i.test(v) && /samatar/i.test(v))).toBe(true);
+    expect(samatarPlan.intent).toBe('specific_track');
+
+    // 3. Broad genre/mood intent expands Somali old songs without breaking specific tracks
+    const oldSomaliPlan = buildSearchPlan('Somali old songs');
+    expect(oldSomaliPlan.intent).toBe('genre_mood');
+    expect(oldSomaliPlan.expandedQueries.some((q) => /qaraami/i.test(q))).toBe(true);
+
+    // 4. Typo tolerance + never replacing requested song with unrelated track
+    const nimcoPlan = buildSearchPlan('Nimko Daren');
+    const ranked = deduplicateAndRankResults(nimcoPlan, [
+      {
+        title: 'Unrelated Anime OST',
+        artist: 'Random Composer',
+        url: 'https://archive.org/download/anime/test.mp3',
+        source: 'archive',
+        availability: 'full',
+      },
+      {
+        title: 'Macaanow',
+        artist: 'Nimco Dareen',
+        url: 'https://audio-ssl.itunes.apple.com/preview/macaanow.m4a',
+        source: 'itunes',
+        availability: 'preview',
+      },
+      {
+        title: 'Macaanow',
+        artist: 'Nimco Dareen',
+        url: 'https://cdnt-preview.dzcdn.net/macaanow.mp3',
+        source: 'deezer',
+        availability: 'preview',
+      },
+    ]);
+    // Unrelated Anime OST is filtered out; duplicate Nimco Dareen tracks are deduplicated to 1
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0]?.artist).toBe('Nimco Dareen');
+    expect(scoreTrackRelevance(samatarPlan, {
+      title: 'Hanaan',
+      artist: 'Hassan Aden Samatar',
+      url: 'https://audio-ssl.itunes.apple.com/hanaan.m4a',
+      source: 'itunes',
+      availability: 'preview',
+    })).toBeGreaterThanOrEqual(70);
+  });
+
+  it('tests YouTube, SoundCloud, iTunes, Deezer, Jamendo, Audius, Archive, RadioBrowser, and Lyrics adapters cleanly', async () => {
+    expect(parseIso8601DurationSeconds('PT4M13S')).toBe(253);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+
+      if (url.includes('googleapis.com/youtube/v3/search')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: { videoId: 'yt_somali_1' },
+                snippet: {
+                  title: 'Nimco Dareen - Macaanow (Official Video)',
+                  channelTitle: 'Nimco Dareen Official',
+                  thumbnails: { high: { url: 'https://i.ytimg.com/vi/yt_somali_1/hqdefault.jpg' } },
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('googleapis.com/youtube/v3/videos')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: 'yt_somali_1',
+                contentDetails: { duration: 'PT3M26S' },
+                snippet: {
+                  title: 'Nimco Dareen - Macaanow',
+                  channelTitle: 'Nimco Dareen Official',
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('secure.soundcloud.com/oauth/token')) {
+        return new Response(JSON.stringify({ access_token: 'sc_tok_test', expires_in: 3600 }), {
+          status: 200,
+        });
+      }
+      if (url.includes('api.soundcloud.com/tracks?')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 777,
+              title: 'Baydhabo',
+              duration: 328000,
+              permalink_url: 'https://soundcloud.com/samatar/baydhabo',
+              streamable: true,
+              access: 'playable',
+              user: { username: 'Xasan Aadan Samatar' },
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('api.soundcloud.com/tracks/777/streams')) {
+        return new Response(
+          JSON.stringify({ hls_aac_160_url: 'https://cf-hls-opus.sndcdn.com/playlist/777.m3u8' }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('itunes.apple.com/search')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                trackId: 101,
+                trackName: 'Macaanow',
+                artistName: 'Nimco Dareen',
+                collectionName: 'Somali Hits',
+                artworkUrl100: 'https://is1-ssl.mzstatic.com/image/100x100bb.jpg',
+                trackTimeMillis: 206000,
+                trackViewUrl: 'https://music.apple.com/track/101',
+                previewUrl: 'https://audio-ssl.itunes.apple.com/macaanow.m4a',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('api.deezer.com/search')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 202,
+                title: 'Baydhabo',
+                duration: 328,
+                preview: 'https://cdnt-preview.dzcdn.net/baydhabo.mp3',
+                link: 'https://www.deezer.com/track/202',
+                artist: { name: 'Xasan Aadan Samatar' },
+                album: { title: 'Classic', cover_medium: 'https://e-cdns-images.dzcdn.net/cover.jpg' },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('api.jamendo.com/v3.0/tracks')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                id: 'jam_1',
+                name: 'Acoustic Horizon',
+                duration: 190,
+                artist_name: 'Jamendo Artist',
+                audio: 'https://mp3d.jamendo.com/download/track/jam_1/mp32',
+                shareurl: 'https://www.jamendo.com/track/jam_1',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === 'https://api.audius.co') {
+        return new Response(JSON.stringify({ data: ['https://api.audius.co'] }), { status: 200 });
+      }
+      if (url.includes('v1/tracks/search')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 'aud_1',
+                title: 'Shape of You Acoustic',
+                duration: 210,
+                is_streamable: true,
+                is_available: true,
+                permalink: '/artist/shape',
+                stream: { url: 'https://node.audius.co/stream/aud_1.mp3' },
+                user: { name: 'Acoustic Creator' },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('node.audius.co/stream/aud_1.mp3')) {
+        return new Response(new Uint8Array([0, 1, 2, 3]), {
+          status: 206,
+          headers: { 'Content-Type': 'audio/mpeg' },
+        });
+      }
+      if (url.includes('archive.org/advancedsearch.php')) {
+        return new Response(
+          JSON.stringify({
+            response: {
+              docs: [{ identifier: 'somali-kaban-1', title: 'Somali Old Kaban', creator: 'Waaberi' }],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('archive.org/metadata/somali-kaban-1/files')) {
+        return new Response(
+          JSON.stringify({ result: [{ name: 'kaban.mp3', length: '245' }] }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('radio-browser.info/json/stations')) {
+        return new Response(
+          JSON.stringify([
+            {
+              stationuuid: 'rb_1',
+              name: 'Mogadishu Somali Radio',
+              country: 'Somalia',
+              language: 'somali',
+              url_resolved: 'https://ice1.somafm.com/groovesalad-128-mp3',
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes('lrclib.net/api/search')) {
+        return new Response(
+          JSON.stringify([
+            {
+              trackName: 'Shape of You',
+              artistName: 'Ed Sheeran',
+              plainLyrics: 'The club is not the best place to find a lover...',
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    try {
+      const yt = new YouTubeDataApiProvider({ apiKey: 'test_yt_key' });
+      const ytRes = await yt.search(buildSearchPlan('Nimco Dareen'));
+      expect(ytRes[0]?.source).toBe('youtube');
+      expect(ytRes[0]?.availability).toBe('metadata_only');
+      expect(ytRes[0]?.url).toBe('');
+      expect(ytRes[0]?.sourceUrl).toBe('https://www.youtube.com/watch?v=yt_somali_1');
+      expect(ytRes[0]?.durationSeconds).toBe(206);
+
+      const sc = new SoundCloudAuthorizedProvider({ clientId: 'cid', clientSecret: 'csec' });
+      const scRes = await sc.search(buildSearchPlan('Xasan Aadan Samatar'));
+      expect(scRes[0]?.source).toBe('soundcloud');
+      expect(scRes[0]?.availability).toBe('full');
+      expect(scRes[0]?.streamHeaders?.Authorization).toBe('OAuth sc_tok_test');
+
+      const itRes = await new ItunesMusicProvider().search(buildSearchPlan('Nimco Dareen'));
+      expect(itRes[0]?.availability).toBe('preview');
+      expect(itRes[0]?.url).toContain('audio-ssl.itunes.apple.com');
+
+      const dzRes = await new DeezerMusicProvider().search(buildSearchPlan('Xasan Aadan Samatar'));
+      expect(dzRes[0]?.availability).toBe('preview');
+
+      const jmRes = await new JamendoMusicProvider({ clientId: 'jm_test' }).search(
+        buildSearchPlan('Acoustic Horizon')
+      );
+      expect(jmRes[0]?.availability).toBe('full');
+
+      const auRes = await new AudiusMusicProvider().search(buildSearchPlan('Shape of You'));
+      expect(auRes[0]?.availability).toBe('full');
+
+      const arRes = await new InternetArchiveMusicProvider().search(buildSearchPlan('Somali old songs'));
+      expect(arRes[0]?.source).toBe('archive');
+      expect(arRes[0]?.url).toContain('archive.org/download/somali-kaban-1/kaban.mp3');
+
+      const rbRes = await new RadioBrowserMusicProvider().search(buildSearchPlan('Somali radio'));
+      expect(rbRes[0]?.isLiveStream).toBe(true);
+
+      const lyr = await searchAuthorizedLyrics('Shape of You', {
+        artist: 'Ed Sheeran',
+        title: 'Shape of You',
+      });
+      expect(lyr?.sourceName).toBe('LRCLIB');
+      expect(lyr?.lyrics).toContain('best place');
+
+      // Metadata-only YouTube result throws MusicPlaybackUnavailableError cleanly with source link
+      const metaOnlyEngine = new UniversalMusicSearchEngine([
+        yt as MusicProviderAdapter,
+      ]);
+      const metaSearch = await metaOnlyEngine.search('Nimco Dareen');
+      expect(metaSearch.playableMatch).toBeNull();
+      expect(metaSearch.metadataOnlyMatch?.sourceUrl).toBe('https://www.youtube.com/watch?v=yt_somali_1');
+      const err = new MusicPlaybackUnavailableError(metaSearch.metadataOnlyMatch!);
+      expect(err.message).toContain('YouTube Terms of Service');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('supports queue remove, clear, shuffle, duplicate protection, rate limit, and 0-100 volume clamping', () => {
+    const queue = new MusicQueueManager();
+    const t1 = queue.enqueue({
+      guildId: 'g-ops',
+      url: 'https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.ogg',
+      title: 'First Track',
+      artist: 'Artist A',
+      requestedBy: 'user1',
+    });
+    expect(t1.startedImmediately).toBe(true);
+
+    // Duplicate detection rejects re-adding identical active track
+    expect(() =>
+      queue.enqueue({
+        guildId: 'g-ops',
+        url: 'https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.ogg',
+        title: 'First Track',
+        artist: 'Artist A',
+        requestedBy: 'user1',
+      })
+    ).toThrow(/already playing or queued/);
+
+    queue.enqueue({
+      guildId: 'g-ops',
+      url: 'https://ice1.somafm.com/groovesalad-128-mp3',
+      title: 'Second Track',
+      requestedBy: 'user1',
+    });
+    queue.enqueue({
+      guildId: 'g-ops',
+      url: 'https://ice2.somafm.com/sonicuniverse-128-mp3',
+      title: 'Third Track',
+      requestedBy: 'user1',
+    });
+
+    expect(queue.shuffleQueue('g-ops').count).toBe(2);
+    const removed = queue.removeAt('g-ops', 1);
+    expect(removed.state.queue).toHaveLength(1);
+
+    expect(queue.clearUpcoming('g-ops').clearedCount).toBe(1);
+    expect(queue.getState('g-ops').queue).toHaveLength(0);
+
+    // 0-100 mute bounds supported when requested by !volume / /volume
+    expect(queue.setVolume('g-ops', 0, { min: 0, max: 100 }).volume).toBe(0);
+    expect(queue.setVolume('g-ops', 140, { min: 0, max: 100 }).volume).toBe(100);
+
+    // Rollback clears unstarted track cleanly
+    expect(queue.rollbackTrackIfCurrent('g-ops', t1.track.id).currentTrack).toBeNull();
+
+    // Sliding-window rate limit allows normal traffic and throttles floods
+    for (let i = 0; i < 3; i++) {
+      expect(queue.checkRateLimit('g-ops', 'flooder', { maxRequests: 3, windowMs: 10_000 }).allowed).toBe(true);
+    }
+    expect(queue.checkRateLimit('g-ops', 'flooder', { maxRequests: 3, windowMs: 10_000 }).allowed).toBe(false);
   });
 });

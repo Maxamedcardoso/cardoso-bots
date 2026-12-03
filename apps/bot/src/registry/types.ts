@@ -24,6 +24,8 @@ export interface DiscordRichEmbedSpec {
   color: number;
   author?: string;
   title: string;
+  url?: string;
+  thumbnailUrl?: string;
   description?: string;
   fields?: DiscordRichEmbedField[];
   footer?: string;
@@ -96,7 +98,12 @@ export interface GuildMessageEventLike {
   deleteMessage?: () => Promise<void>;
   sendChannelNotice?: (text: string) => Promise<void>;
   replyToMessage?: (text: string) => Promise<void>;
+  sendRichReply?: (payload: CommandReplyPayload) => Promise<void>;
   sendTyping?: () => Promise<void>;
+  playMusicInCurrentVoiceChannel?: (
+    player: DiscordMusicPlayer,
+    track: MusicTrack
+  ) => Promise<{ voiceChannelId: string }>;
 }
 
 export interface BotModuleContext {

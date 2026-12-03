@@ -21,11 +21,15 @@ import type { MusicSearchResult } from './musicSearch.js';
 
 const require = createRequire(import.meta.url);
 
+const PLAYBACK_CONFIRM_TIMEOUT_MS = 12_000;
+const MAX_CONSECUTIVE_TRACK_FAILURES = 3;
+
 export interface DiscordMusicJoinParams {
   guildId: string;
   voiceChannelId: string;
   adapterCreator: DiscordGatewayAdapterCreator;
   onTrackStart?: (track: MusicTrack) => Promise<void>;
+  onTrackError?: (track: MusicTrack, reason: string) => Promise<void>;
 }
 
 interface GuildLiveMusicSession {
@@ -37,7 +41,12 @@ interface GuildLiveMusicSession {
   currentResource: AudioResource | null;
   idleTimer: NodeJS.Timeout | null;
   suppressNextIdle: boolean;
+  consecutiveFailures: number;
+  rejoinAttempts: number;
+  trackStartedAtMs: number;
+  seekOffsetSeconds: number;
   onTrackStart?: (track: MusicTrack) => Promise<void>;
+  onTrackError?: (track: MusicTrack, reason: string) => Promise<void>;
 }
 
 interface CachedSearchEntry {
@@ -56,7 +65,6 @@ export function resolveFfmpegExecutable(): string | null {
   }
   candidates.push('ffmpeg');
 
-  // Optional ffmpeg-static fallback (crucial for KataBump/Pterodactyl Linux containers without apt ffmpeg)
   try {
     const staticPath = require('ffmpeg-static') as string | null;
     if (typeof staticPath === 'string' && staticPath.trim()) {
@@ -82,9 +90,20 @@ export function resolveFfmpegExecutable(): string | null {
   return null;
 }
 
+function buildFfmpegHeaderString(headers?: Record<string, string>): string | null {
+  if (!headers) return null;
+  const entries = Object.entries(headers).filter(
+    ([k, v]) => k.trim() && v.trim() && !/[\r\n]/.test(k) && !/[\r\n]/.test(v)
+  );
+  if (entries.length === 0) return null;
+  return entries.map(([k, v]) => `${k}: ${v}`).join('\r\n') + '\r\n';
+}
+
 /**
  * Live @discordjs/voice + FFmpeg Music Streaming Player.
  * Privacy invariant: always joins with `selfDeaf: true` (playback-only, zero listening).
+ * Reliability: confirms AudioPlayerStatus.Playing before announcing track start,
+ * recovers transient voice disconnects, and avoids endless retry loops.
  */
 export class DiscordMusicPlayer {
   private readonly manager: MusicQueueManager;
@@ -143,6 +162,7 @@ export class DiscordMusicPlayer {
       existing.connection.state.status === VoiceConnectionStatus.Ready
     ) {
       if (params.onTrackStart) existing.onTrackStart = params.onTrackStart;
+      if (params.onTrackError) existing.onTrackError = params.onTrackError;
       return existing;
     }
 
@@ -196,7 +216,12 @@ export class DiscordMusicPlayer {
       currentResource: null,
       idleTimer: null,
       suppressNextIdle: false,
+      consecutiveFailures: 0,
+      rejoinAttempts: 0,
+      trackStartedAtMs: 0,
+      seekOffsetSeconds: 0,
       onTrackStart: params.onTrackStart,
+      onTrackError: params.onTrackError,
     };
 
     player.on(AudioPlayerStatus.Idle, () => {
@@ -206,34 +231,11 @@ export class DiscordMusicPlayer {
         return;
       }
 
-      const advanced = this.manager.advanceTrack(params.guildId);
-      if (advanced.next) {
-        try {
-          this.streamTrackIntoSession(session, advanced.next);
-          if (session.onTrackStart) {
-            void session.onTrackStart(advanced.next).catch(() => undefined);
-          }
-        } catch (err) {
-          this.logger.warn('Failed starting next queued track', {
-            guildId: params.guildId,
-            reason: err instanceof Error ? err.message : String(err),
-          });
-        }
-      } else {
-        // Auto-disconnect cleanly after 3 minutes of idle queue to conserve RAM
-        this.clearIdleTimer(session);
-        session.idleTimer = setTimeout(() => {
-          const st = this.manager.getState(params.guildId);
-          if (!st.currentTrack) {
-            this.disconnectGuild(params.guildId);
-          }
-        }, 3 * 60 * 1000);
-        session.idleTimer.unref?.();
-      }
+      void this.handleNaturalIdleAdvance(session);
     });
 
     player.on('error', (err) => {
-      this.logger.warn('Music AudioPlayer error; advancing queue', {
+      this.logger.warn('Music AudioPlayer error', {
         guildId: params.guildId,
         reason: err.message,
       });
@@ -246,7 +248,25 @@ export class DiscordMusicPlayer {
           entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
           entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
         ]);
+        await entersState(connection, VoiceConnectionStatus.Ready, 10_000);
+        session.rejoinAttempts = 0;
       } catch {
+        if (session.rejoinAttempts < 1) {
+          session.rejoinAttempts += 1;
+          try {
+            connection.rejoin();
+            await entersState(connection, VoiceConnectionStatus.Ready, 10_000);
+            this.logger.info('Recovered Discord voice connection via rejoin', {
+              guildId: params.guildId,
+            });
+            return;
+          } catch {
+            // fall through to clean disconnect
+          }
+        }
+        this.logger.warn('Voice connection lost after recovery attempt; disconnecting session', {
+          guildId: params.guildId,
+        });
         this.stopAndDisconnect(params.guildId);
       }
     });
@@ -255,7 +275,56 @@ export class DiscordMusicPlayer {
     return session;
   }
 
-  private streamTrackIntoSession(session: GuildLiveMusicSession, track: MusicTrack): void {
+  private async handleNaturalIdleAdvance(session: GuildLiveMusicSession): Promise<void> {
+    let advanced = this.manager.advanceTrack(session.guildId);
+    while (advanced.next) {
+      try {
+        await this.startTrackWithRetries(session, advanced.next, 0);
+        session.consecutiveFailures = 0;
+        if (session.onTrackStart) {
+          await session.onTrackStart(advanced.next).catch(() => undefined);
+        }
+        return;
+      } catch (err) {
+        session.consecutiveFailures += 1;
+        const reason = err instanceof Error ? err.message : String(err);
+        this.logger.warn('Failed starting next queued track', {
+          guildId: session.guildId,
+          trackTitle: advanced.next.title,
+          consecutiveFailures: session.consecutiveFailures,
+          reason,
+        });
+        if (session.onTrackError) {
+          await session.onTrackError(advanced.next, reason).catch(() => undefined);
+        }
+        if (session.consecutiveFailures >= MAX_CONSECUTIVE_TRACK_FAILURES) {
+          this.logger.warn('Stopping queue advance after consecutive stream failures', {
+            guildId: session.guildId,
+          });
+          this.manager.stop(session.guildId);
+          break;
+        }
+        advanced = this.manager.advanceTrack(session.guildId);
+      }
+    }
+
+    // Auto-disconnect cleanly after 3 minutes of idle queue to conserve RAM
+    this.clearIdleTimer(session);
+    session.idleTimer = setTimeout(() => {
+      const st = this.manager.getState(session.guildId);
+      if (!st.currentTrack) {
+        this.disconnectGuild(session.guildId);
+      }
+    }, 3 * 60 * 1000);
+    session.idleTimer.unref?.();
+  }
+
+  private async spawnAndConfirmPlayback(
+    session: GuildLiveMusicSession,
+    track: MusicTrack,
+    streamUrl: string,
+    seekSeconds = 0
+  ): Promise<void> {
     const ffmpegBin = resolveFfmpegExecutable();
     if (!ffmpegBin) {
       throw new Error(
@@ -267,20 +336,20 @@ export class DiscordMusicPlayer {
     this.killFfmpeg(session);
 
     const volPercent = this.manager.getState(session.guildId).volume;
-    const volRatio = Math.max(0.1, Math.min(1.5, volPercent / 100)).toFixed(2);
+    const volRatio = Math.max(0, Math.min(1.5, volPercent / 100)).toFixed(2);
+    const headerStr = buildFfmpegHeaderString(track.streamHeaders);
 
-    // Encode directly to 48kHz stereo Ogg/Opus via FFmpeg's built-in libopus:
-    // - Zero native @discordjs/opus / node-opus / opusscript addons required
-    // - 10x lower CPU on low-RAM / 25%-CPU cloud containers (KataBump / Render)
-    const ffmpegArgs = [
+    const ffmpegArgs: string[] = [
       '-reconnect',
       '1',
       '-reconnect_streamed',
       '1',
       '-reconnect_delay_max',
       '5',
+      ...(headerStr ? ['-headers', headerStr] : []),
+      ...(seekSeconds > 0 && !track.isLiveStream ? ['-ss', String(Math.floor(seekSeconds))] : []),
       '-i',
-      track.url,
+      streamUrl,
       '-analyzeduration',
       '0',
       '-loglevel',
@@ -310,29 +379,12 @@ export class DiscordMusicPlayer {
     const proc = spawn(ffmpegBin, ffmpegArgs, {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-
-    proc.on('error', (err) => {
-      this.logger.warn('FFmpeg process spawn error', {
-        guildId: session.guildId,
-        reason: err.message,
-      });
-    });
+    session.ffmpegProc = proc;
 
     let errTail = '';
     proc.stderr?.on('data', (chunk: Buffer) => {
       errTail = (errTail + chunk.toString()).slice(-300);
     });
-    proc.once('exit', (code) => {
-      if (code && code !== 0 && code !== 255 && errTail.trim()) {
-        this.logger.warn('FFmpeg music stream exited with stderr', {
-          guildId: session.guildId,
-          code,
-          stderr: errTail.trim(),
-        });
-      }
-    });
-
-    session.ffmpegProc = proc;
 
     const resource = createAudioResource(proc.stdout, {
       inputType: StreamType.OggOpus,
@@ -340,8 +392,66 @@ export class DiscordMusicPlayer {
     });
     session.currentResource = resource;
 
-    session.player.play(resource);
-    this.logger.info('CARDOSO MUSIC streaming live Ogg/Opus audio into Discord Voice Channel', {
+    // Wait strictly for AudioPlayerStatus.Playing before confirming playback started
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        clearTimeout(timer);
+        session.player.off('error', onPlayerError);
+        proc.off('error', onProcError);
+        proc.off('exit', onProcExit);
+      };
+
+      const finishReject = (msg: string) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        this.killFfmpeg(session);
+        reject(new Error(msg));
+      };
+
+      const onPlayerError = (err: Error) => {
+        finishReject(`Audio player failed: ${err.message}`);
+      };
+      const onProcError = (err: Error) => {
+        finishReject(`FFmpeg process error: ${err.message}`);
+      };
+      const onProcExit = (code: number | null) => {
+        if (!settled && code !== 0) {
+          const detail = errTail.trim() ? `: ${errTail.trim()}` : '';
+          finishReject(`Stream failed before playback started (FFmpeg code ${code ?? 'signal'})${detail}`);
+        }
+      };
+
+      const timer = setTimeout(() => {
+        finishReject('Audio stream timed out waiting for playback confirmation.');
+      }, PLAYBACK_CONFIRM_TIMEOUT_MS);
+
+      session.player.once('error', onPlayerError);
+      proc.once('error', onProcError);
+      proc.once('exit', onProcExit);
+
+      session.player.play(resource);
+
+      void entersState(session.player, AudioPlayerStatus.Playing, PLAYBACK_CONFIRM_TIMEOUT_MS)
+        .then(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          session.trackStartedAtMs = Date.now();
+          session.seekOffsetSeconds = seekSeconds;
+          resolve();
+        })
+        .catch(() => {
+          finishReject(
+            errTail.trim()
+              ? `Audio playback failed: ${errTail.trim()}`
+              : 'Audio player did not confirm playback start in time.'
+          );
+        });
+    });
+
+    this.logger.info('CARDOSO MUSIC confirmed live Ogg/Opus playback in Discord Voice Channel', {
       guildId: session.guildId,
       title: track.title,
       source: track.source,
@@ -350,10 +460,50 @@ export class DiscordMusicPlayer {
     });
   }
 
+  private async startTrackWithRetries(
+    session: GuildLiveMusicSession,
+    track: MusicTrack,
+    seekSeconds = 0
+  ): Promise<void> {
+    const candidateUrls = Array.from(
+      new Set([track.url, ...(track.fallbackUrls ?? [])].filter(Boolean))
+    );
+
+    let lastError: Error | null = null;
+    // Bounded attempts across primary + mirror fallback + 1 transient retry (max 3 total attempts)
+    for (let i = 0; i < Math.min(candidateUrls.length, 2); i++) {
+      const targetUrl = candidateUrls[i]!;
+      try {
+        await this.spawnAndConfirmPlayback(session, track, targetUrl, seekSeconds);
+        return;
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+
+    // One bounded retry on primary URL after brief backoff for transient network hiccups
+    try {
+      await new Promise((r) => setTimeout(r, 400));
+      await this.spawnAndConfirmPlayback(session, track, candidateUrls[0]!, seekSeconds);
+      return;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+
+    throw lastError ?? new Error('Unable to start audio playback.');
+  }
+
   async playTrack(params: DiscordMusicJoinParams, track: MusicTrack): Promise<void> {
     const session = await this.ensureSession(params);
     session.suppressNextIdle = session.player.state.status !== AudioPlayerStatus.Idle;
-    this.streamTrackIntoSession(session, track);
+    try {
+      await this.startTrackWithRetries(session, track, 0);
+      session.consecutiveFailures = 0;
+    } catch (err) {
+      session.suppressNextIdle = false;
+      this.manager.rollbackTrackIfCurrent(params.guildId, track.id);
+      throw err;
+    }
   }
 
   pauseGuild(guildId: string): void {
@@ -368,23 +518,30 @@ export class DiscordMusicPlayer {
 
   applyVolume(guildId: string, _percent: number): void {
     const session = this.sessions.get(guildId);
-    const current = this.manager.getState(guildId).currentTrack;
-    // For live streams, seamlessly restart FFmpeg with the new volume filter;
-    // for on-demand tracks, the new volume takes effect immediately on restart/next track.
-    if (session && current?.isLiveStream) {
-      session.suppressNextIdle = true;
-      this.streamTrackIntoSession(session, current);
-    }
+    const current = this.manager.getInternalCurrentTrack(guildId);
+    if (!session || !current) return;
+
+    session.suppressNextIdle = true;
+    const elapsedSec = current.isLiveStream
+      ? 0
+      : Math.max(0, Math.floor((Date.now() - session.trackStartedAtMs) / 1000) + session.seekOffsetSeconds);
+
+    void this.startTrackWithRetries(session, current, elapsedSec).catch((err) => {
+      this.logger.warn('Failed updating live volume filter', {
+        guildId,
+        reason: err instanceof Error ? err.message : String(err),
+      });
+    });
   }
 
-  skipGuild(guildId: string, nextTrack: MusicTrack | null): void {
+  async skipGuild(guildId: string, nextTrack: MusicTrack | null): Promise<void> {
     const session = this.sessions.get(guildId);
     if (!session) return;
 
     session.suppressNextIdle = true;
     this.killFfmpeg(session);
     if (nextTrack) {
-      this.streamTrackIntoSession(session, nextTrack);
+      await this.startTrackWithRetries(session, nextTrack, 0);
     } else {
       session.player.stop(true);
     }

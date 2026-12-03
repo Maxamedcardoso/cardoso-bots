@@ -1,19 +1,29 @@
 import crypto from 'node:crypto';
+import type { MusicSourceKind, TrackAvailabilityStatus } from './providers/types.js';
 
-export type MusicSourceKind = 'audius' | 'radio' | 'archive' | 'quran' | 'direct';
+export type { MusicSourceKind, TrackAvailabilityStatus } from './providers/types.js';
 export type MusicLoopMode = 'off' | 'track' | 'queue';
 
 export interface MusicTrack {
   id: string;
   url: string;
+  sourceUrl?: string;
+  thumbnailUrl?: string;
+  album?: string;
   title: string;
   artist?: string;
   source?: MusicSourceKind;
+  providerLabel?: string;
+  availability?: TrackAvailabilityStatus;
   durationSeconds?: number;
   isLiveStream?: boolean;
   requestedBy: string;
   sourceHost: string;
   addedAt: string;
+  /** Optional internal auth headers for licensed APIs (never serialized/logged) */
+  streamHeaders?: Record<string, string>;
+  /** Optional fallback mirror URLs */
+  fallbackUrls?: string[];
 }
 
 export interface GuildMusicState {
@@ -21,13 +31,13 @@ export interface GuildMusicState {
   playbackOnly: true; // Privacy invariant: CARDOSO MUSIC never listens to voice audio
   status: 'idle' | 'playing' | 'paused';
   loopMode: MusicLoopMode;
-  volume: number; // 10 - 150 percent
+  volume: number; // 0 - 150 percent (0-100 via !volume / /volume; 10-150 legacy bounds)
   currentTrack: MusicTrack | null;
   queue: MusicTrack[];
   updatedAt: string;
 }
 
-const DIRECT_AUDIO_EXTENSIONS = ['.mp3', '.ogg', '.wav', '.flac', '.aac', '.opus', '.m3u8', '.m4a'];
+const DIRECT_AUDIO_EXTENSIONS = ['.mp3', '.ogg', '.wav', '.flac', '.aac', '.opus', '.m3u8', '.m4a', '.m4p'];
 
 const AUTHORIZED_PUBLIC_HOSTS = new Set([
   'archive.org',
@@ -37,6 +47,7 @@ const AUTHORIZED_PUBLIC_HOSTS = new Set([
   'cdn.freesound.org',
   'api.audius.co',
   'discoveryprovider.audius.co',
+  'audio-ssl.itunes.apple.com',
   'stream.radioparadise.com',
   'ice1.somafm.com',
   'ice2.somafm.com',
@@ -46,6 +57,15 @@ const AUTHORIZED_PUBLIC_HOSTS = new Set([
   'das-sa39.cdnstream1.com',
   'serverkw.quran-uni.com',
 ]);
+
+const AUTHORIZED_HOST_SUFFIXES = [
+  '.audius.co',
+  '.archive.org',
+  '.dzcdn.net',
+  '.mzstatic.com',
+  '.jamendo.com',
+  '.sndcdn.com',
+];
 
 const BLOCKED_SCRAPING_HOSTS = [
   'youtube.com',
@@ -130,7 +150,7 @@ export function validateAuthorizedAudioSource(
     return {
       allowed: false,
       reason:
-        'CARDOSO MUSIC respects copyright and provider Terms of Service and does not scrape or rip YouTube, Spotify, SoundCloud, or Apple Music. Search by song/radio name (e.g. `/music play query:lofi` or `/music radio`) or provide a direct authorized HTTPS audio URL.',
+        'CARDOSO MUSIC respects copyright and provider Terms of Service and does not scrape or rip YouTube, Spotify, SoundCloud, or Apple Music. Search by song/artist name (e.g. `!play Nimco Dareen` or `/music search`) or provide a direct authorized HTTPS audio URL.',
     };
   }
 
@@ -141,8 +161,7 @@ export function validateAuthorizedAudioSource(
     Boolean(options.trustedVerifiedStream) ||
     AUTHORIZED_PUBLIC_HOSTS.has(host) ||
     extraSet.has(host) ||
-    host.endsWith('.audius.co') ||
-    host.endsWith('.archive.org');
+    AUTHORIZED_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
 
   if (!hasAudioExtension && !isApprovedHost) {
     return {
@@ -159,17 +178,50 @@ export function validateAuthorizedAudioSource(
   };
 }
 
+function cloneTrackForPublicState(track: MusicTrack): MusicTrack {
+  const { streamHeaders: _headers, ...safe } = track;
+  return { ...safe };
+}
+
 export class MusicQueueManager {
   private readonly states = new Map<string, GuildMusicState>();
+  private readonly rateLimitHits = new Map<string, number[]>();
   private readonly extraAllowedHosts: string[];
+  private readonly maxQueueLength: number;
   private readonly isVoiceAiBusy?: (guildId: string) => boolean;
 
   constructor(options: {
     extraAllowedHosts?: string[];
+    maxQueueLength?: number;
     isVoiceAiBusy?: (guildId: string) => boolean;
   } = {}) {
     this.extraAllowedHosts = options.extraAllowedHosts ?? [];
+    this.maxQueueLength = options.maxQueueLength ?? 50;
     this.isVoiceAiBusy = options.isVoiceAiBusy;
+  }
+
+  /**
+   * Sliding-window per-user rate limit guard against spam/flooding external music APIs.
+   */
+  checkRateLimit(
+    guildId: string,
+    userId: string,
+    options: { maxRequests?: number; windowMs?: number } = {}
+  ): { allowed: boolean; retryAfterSeconds?: number } {
+    const maxRequests = options.maxRequests ?? 8;
+    const windowMs = options.windowMs ?? 20_000;
+    const key = `${guildId}:${userId}`;
+    const now = Date.now();
+    const recent = (this.rateLimitHits.get(key) ?? []).filter((ts) => now - ts < windowMs);
+    if (recent.length >= maxRequests) {
+      const oldest = recent[0] ?? now;
+      const retryAfterSeconds = Math.max(1, Math.ceil((windowMs - (now - oldest)) / 1000));
+      this.rateLimitHits.set(key, recent);
+      return { allowed: false, retryAfterSeconds };
+    }
+    recent.push(now);
+    this.rateLimitHits.set(key, recent);
+    return { allowed: true };
   }
 
   getState(guildId: string): GuildMusicState {
@@ -177,7 +229,8 @@ export class MusicQueueManager {
     if (existing) {
       return {
         ...existing,
-        queue: [...existing.queue],
+        currentTrack: existing.currentTrack ? cloneTrackForPublicState(existing.currentTrack) : null,
+        queue: existing.queue.map(cloneTrackForPublicState),
       };
     }
     return {
@@ -192,15 +245,51 @@ export class MusicQueueManager {
     };
   }
 
+  /** Returns the internal current track including optional auth headers for FFmpeg */
+  getInternalCurrentTrack(guildId: string): MusicTrack | null {
+    return this.states.get(guildId)?.currentTrack ?? null;
+  }
+
+  hasDuplicateTrack(guildId: string, url: string, title?: string, artist?: string): boolean {
+    const state = this.states.get(guildId);
+    if (!state) return false;
+    const normTitle = title?.trim().toLowerCase() ?? '';
+    const normArtist = artist?.trim().toLowerCase() ?? '';
+    const allTracks = [
+      ...(state.currentTrack ? [state.currentTrack] : []),
+      ...state.queue,
+    ];
+    return allTracks.some((t) => {
+      if (t.url === url) return true;
+      if (
+        normTitle &&
+        normArtist &&
+        t.title.trim().toLowerCase() === normTitle &&
+        (t.artist?.trim().toLowerCase() ?? '') === normArtist
+      ) {
+        return true;
+      }
+      return false;
+    });
+  }
+
   enqueue(input: {
     guildId: string;
     url: string;
+    sourceUrl?: string;
+    thumbnailUrl?: string;
+    album?: string;
     title?: string;
     artist?: string;
     source?: MusicSourceKind;
+    providerLabel?: string;
+    availability?: TrackAvailabilityStatus;
     durationSeconds?: number;
     isLiveStream?: boolean;
     trustedVerifiedStream?: boolean;
+    allowDuplicate?: boolean;
+    streamHeaders?: Record<string, string>;
+    fallbackUrls?: string[];
     requestedBy: string;
   }): { track: MusicTrack; startedImmediately: boolean; state: GuildMusicState } {
     if (this.isVoiceAiBusy?.(input.guildId)) {
@@ -232,18 +321,34 @@ export class MusicQueueManager {
       decodeURIComponent(
         new URL(validation.normalizedUrl).pathname.split('/').pop() || validation.host
       );
+    const cleanTitle = inferredName.slice(0, 120);
+    const cleanArtist = input.artist?.trim() ? input.artist.trim().slice(0, 80) : undefined;
+
+    if (
+      !input.allowDuplicate &&
+      this.hasDuplicateTrack(input.guildId, validation.normalizedUrl, cleanTitle, cleanArtist)
+    ) {
+      throw new Error(`**${cleanTitle}** is already playing or queued in this server.`);
+    }
 
     const track: MusicTrack = {
       id: `trk_${crypto.randomBytes(3).toString('hex')}`,
       url: validation.normalizedUrl,
-      title: inferredName.slice(0, 120),
-      artist: input.artist?.trim() ? input.artist.trim().slice(0, 80) : undefined,
+      sourceUrl: input.sourceUrl ?? validation.normalizedUrl,
+      thumbnailUrl: input.thumbnailUrl,
+      album: input.album,
+      title: cleanTitle,
+      artist: cleanArtist,
       source: input.source ?? 'direct',
+      providerLabel: input.providerLabel,
+      availability: input.availability,
       durationSeconds: input.durationSeconds,
       isLiveStream: input.isLiveStream,
       requestedBy: input.requestedBy,
       sourceHost: validation.host,
       addedAt: new Date().toISOString(),
+      streamHeaders: input.streamHeaders,
+      fallbackUrls: input.fallbackUrls,
     };
 
     let startedImmediately = false;
@@ -252,8 +357,8 @@ export class MusicQueueManager {
       existing.status = 'playing';
       startedImmediately = true;
     } else {
-      if (existing.queue.length >= 50) {
-        throw new Error('Server music queue cap (50 tracks) reached.');
+      if (existing.queue.length >= this.maxQueueLength) {
+        throw new Error(`Server music queue cap (${this.maxQueueLength} tracks) reached.`);
       }
       existing.queue.push(track);
     }
@@ -266,6 +371,21 @@ export class MusicQueueManager {
       startedImmediately,
       state: this.getState(input.guildId),
     };
+  }
+
+  /**
+   * Rolls back an unstarted current track if audio playback confirmation failed.
+   */
+  rollbackTrackIfCurrent(guildId: string, trackId: string): GuildMusicState {
+    const state = this.states.get(guildId);
+    if (!state || state.currentTrack?.id !== trackId) {
+      return this.getState(guildId);
+    }
+    const next = state.queue.shift() ?? null;
+    state.currentTrack = next;
+    state.status = next ? 'playing' : 'idle';
+    state.updatedAt = new Date().toISOString();
+    return this.getState(guildId);
   }
 
   pause(guildId: string): GuildMusicState {
@@ -312,8 +432,14 @@ export class MusicQueueManager {
     return this.setLoopMode(guildId, next);
   }
 
-  setVolume(guildId: string, percent: number): GuildMusicState {
-    const clamped = Math.max(10, Math.min(150, Math.round(percent)));
+  setVolume(
+    guildId: string,
+    percent: number,
+    bounds: { min?: number; max?: number } = {}
+  ): GuildMusicState {
+    const min = bounds.min ?? 10;
+    const max = bounds.max ?? 150;
+    const clamped = Math.max(min, Math.min(max, Math.round(percent)));
     const state = this.states.get(guildId) ?? {
       guildId,
       playbackOnly: true as const,
@@ -330,11 +456,54 @@ export class MusicQueueManager {
     return this.getState(guildId);
   }
 
+  removeAt(guildId: string, oneBasedIndex: number): { removed: MusicTrack; state: GuildMusicState } {
+    const state = this.states.get(guildId);
+    if (!state || state.queue.length === 0) {
+      throw new Error('The upcoming queue is empty.');
+    }
+    const idx = Math.floor(oneBasedIndex) - 1;
+    if (!Number.isFinite(idx) || idx < 0 || idx >= state.queue.length) {
+      throw new Error(`Invalid track number. Choose between 1 and ${state.queue.length}.`);
+    }
+    const [removed] = state.queue.splice(idx, 1);
+    state.updatedAt = new Date().toISOString();
+    return {
+      removed: cloneTrackForPublicState(removed!),
+      state: this.getState(guildId),
+    };
+  }
+
+  clearUpcoming(guildId: string): { clearedCount: number; state: GuildMusicState } {
+    const state = this.states.get(guildId);
+    if (!state || state.queue.length === 0) {
+      return { clearedCount: 0, state: this.getState(guildId) };
+    }
+    const clearedCount = state.queue.length;
+    state.queue = [];
+    state.updatedAt = new Date().toISOString();
+    return { clearedCount, state: this.getState(guildId) };
+  }
+
+  shuffleQueue(guildId: string): { count: number; state: GuildMusicState } {
+    const state = this.states.get(guildId);
+    if (!state || state.queue.length < 2) {
+      return { count: state?.queue.length ?? 0, state: this.getState(guildId) };
+    }
+    for (let i = state.queue.length - 1; i > 0; i--) {
+      const j = crypto.randomInt(0, i + 1);
+      [state.queue[i], state.queue[j]] = [state.queue[j]!, state.queue[i]!];
+    }
+    state.updatedAt = new Date().toISOString();
+    return { count: state.queue.length, state: this.getState(guildId) };
+  }
+
   /**
    * Called automatically when the active audio stream finishes naturally.
    * Respects `track` loop and `queue` loop modes.
    */
-  advanceTrack(guildId: string): { previous: MusicTrack | null; next: MusicTrack | null; state: GuildMusicState } {
+  advanceTrack(
+    guildId: string
+  ): { previous: MusicTrack | null; next: MusicTrack | null; state: GuildMusicState } {
     const state = this.states.get(guildId);
     if (!state || !state.currentTrack) {
       return { previous: null, next: null, state: this.getState(guildId) };

@@ -10,6 +10,11 @@ import {
   type BotConfigStore,
   type StructuredLogger,
 } from '@cardoso/database';
+import type {
+  DiscordMusicPlayer,
+  MusicQueueManager,
+  MusicTrack,
+} from '@cardoso/voice';
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -21,6 +26,7 @@ import {
   MessageFlags,
   PermissionFlagsBits,
   type ChatInputCommandInteraction,
+  type Guild,
   type TextBasedChannel,
 } from 'discord.js';
 import type { BotRuntimeConfig } from './config.js';
@@ -28,10 +34,16 @@ import { createCatalogModulePlugins } from './modules/createDefaultModules.js';
 import { buildNowPlayingEmbed } from './modules/musicModule.js';
 import { formatWelcomeTemplate } from './modules/welcomeModule.js';
 import { ModularBotRegistry } from './registry/moduleRegistry.js';
-import type { CommandInteractionLike, DiscordRichEmbedSpec } from './registry/types.js';
+import type {
+  CommandInteractionLike,
+  CommandReplyPayload,
+  DiscordRichEmbedSpec,
+} from './registry/types.js';
 
 function buildDiscordEmbed(spec: DiscordRichEmbedSpec): EmbedBuilder {
   const embed = new EmbedBuilder().setColor(spec.color).setTitle(spec.title);
+  if (spec.url) embed.setURL(spec.url);
+  if (spec.thumbnailUrl) embed.setThumbnail(spec.thumbnailUrl);
   if (spec.author) embed.setAuthor({ name: spec.author });
   if (spec.description) embed.setDescription(spec.description);
   if (spec.fields && spec.fields.length > 0) {
@@ -94,8 +106,78 @@ function buildMusicPickRow(count: number): ActionRowBuilder<ButtonBuilder> {
   return row;
 }
 
+function buildMessageComponents(
+  payload: Pick<CommandReplyPayload, 'withVerifyButton' | 'withMusicControls' | 'musicSearchPickCount'>
+): ActionRowBuilder<ButtonBuilder>[] {
+  const components: ActionRowBuilder<ButtonBuilder>[] = [];
+  if (payload.withVerifyButton) {
+    components.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(VERIFY_BUTTON_ID)
+          .setLabel('Verify Me')
+          .setStyle(ButtonStyle.Success)
+      )
+    );
+  }
+  if (payload.withMusicControls) {
+    components.push(buildMusicControlRow());
+  }
+  if (payload.musicSearchPickCount && payload.musicSearchPickCount > 0) {
+    components.push(buildMusicPickRow(payload.musicSearchPickCount));
+  }
+  return components;
+}
+
+async function startGuildMusicInMemberVoiceChannel(params: {
+  guild: Guild;
+  userId: string;
+  textChannel: TextBasedChannel | null;
+  player: DiscordMusicPlayer;
+  musicManager?: MusicQueueManager;
+  track: MusicTrack;
+}): Promise<{ voiceChannelId: string }> {
+  const member = await params.guild.members.fetch(params.userId);
+  const targetChannelId = member.voice?.channelId ?? null;
+  if (!targetChannelId) {
+    throw new Error('Join a Discord Voice Channel first, then run `!play` or `/play`!');
+  }
+
+  await params.player.playTrack(
+    {
+      guildId: params.guild.id,
+      voiceChannelId: targetChannelId,
+      adapterCreator: params.guild.voiceAdapterCreator,
+      onTrackStart: async (nextTrack) => {
+        if (params.textChannel && 'send' in params.textChannel) {
+          if (params.musicManager) {
+            const st = params.musicManager.getState(params.guild.id);
+            await params.textChannel.send({
+              embeds: [buildDiscordEmbed(buildNowPlayingEmbed(nextTrack, st, targetChannelId))],
+              components: [buildMusicControlRow()],
+            });
+          } else {
+            await params.textChannel.send(`🎵 **Now Playing Next:** **${nextTrack.title}**`);
+          }
+        }
+      },
+      onTrackError: async (failedTrack, reason) => {
+        if (params.textChannel && 'send' in params.textChannel) {
+          await params.textChannel.send(
+            `⚠️ Skipping **${failedTrack.title}** — stream failed to start (${reason}).`
+          );
+        }
+      },
+    },
+    params.track
+  );
+
+  return { voiceChannelId: targetChannelId };
+}
+
 function adaptDiscordInteraction(
-  interaction: ChatInputCommandInteraction
+  interaction: ChatInputCommandInteraction,
+  musicManager?: MusicQueueManager
 ): CommandInteractionLike {
   const hasManageGuildPermission = Boolean(
     interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ||
@@ -106,32 +188,8 @@ function adaptDiscordInteraction(
       hasManageGuildPermission
   );
 
-  const sendPayload = async (payload: {
-    content: string;
-    embed?: DiscordRichEmbedSpec;
-    ephemeral?: boolean;
-    withVerifyButton?: boolean;
-    withMusicControls?: boolean;
-    musicSearchPickCount?: number;
-  }) => {
-    const components: ActionRowBuilder<ButtonBuilder>[] = [];
-    if (payload.withVerifyButton) {
-      components.push(
-        new ActionRowBuilder<ButtonBuilder>().addComponents(
-          new ButtonBuilder()
-            .setCustomId(VERIFY_BUTTON_ID)
-            .setLabel('Verify Me')
-            .setStyle(ButtonStyle.Success)
-        )
-      );
-    }
-    if (payload.withMusicControls) {
-      components.push(buildMusicControlRow());
-    }
-    if (payload.musicSearchPickCount && payload.musicSearchPickCount > 0) {
-      components.push(buildMusicPickRow(payload.musicSearchPickCount));
-    }
-
+  const sendPayload = async (payload: CommandReplyPayload) => {
+    const components = buildMessageComponents(payload);
     const embeds = payload.embed ? [buildDiscordEmbed(payload.embed)] : undefined;
     const content = embeds ? '' : payload.content;
 
@@ -239,28 +297,14 @@ function adaptDiscordInteraction(
         throw new Error('Music commands must be run inside a Discord server.');
       }
 
-      const member = await guild.members.fetch(interaction.user.id);
-      const targetChannelId = member.voice?.channelId ?? null;
-      if (!targetChannelId) {
-        throw new Error('Gal Voice Channel marka hore kadibna qor `/music play` ama `/music radio`!');
-      }
-
-      const textChannel = interaction.channel;
-      await player.playTrack(
-        {
-          guildId: guild.id,
-          voiceChannelId: targetChannelId,
-          adapterCreator: guild.voiceAdapterCreator,
-          onTrackStart: async (nextTrack) => {
-            if (textChannel && 'send' in textChannel) {
-              await textChannel.send(`🎵 **Now Playing Next:** **${nextTrack.title}**`);
-            }
-          },
-        },
-        track
-      );
-
-      return { voiceChannelId: targetChannelId };
+      return startGuildMusicInMemberVoiceChannel({
+        guild,
+        userId: interaction.user.id,
+        textChannel: interaction.channel,
+        player,
+        musicManager,
+        track,
+      });
     },
   };
 }
@@ -410,10 +454,34 @@ export class CardosoBotEngine {
         replyToMessage: async (text) => {
           await message.reply({ content: text, allowedMentions: { repliedUser: false } });
         },
+        sendRichReply: async (payload) => {
+          const components = buildMessageComponents(payload);
+          const embeds = payload.embed ? [buildDiscordEmbed(payload.embed)] : undefined;
+          const content = embeds ? '' : payload.content;
+          await message.reply({
+            content,
+            ...(embeds ? { embeds } : {}),
+            ...(components.length > 0 ? { components } : {}),
+            allowedMentions: { repliedUser: false },
+          });
+        },
         sendTyping: async () => {
           if ('sendTyping' in sendableChannel) {
             await sendableChannel.sendTyping();
           }
+        },
+        playMusicInCurrentVoiceChannel: async (player, track) => {
+          if (!message.guild) {
+            throw new Error('Music commands must be run inside a Discord server.');
+          }
+          return startGuildMusicInMemberVoiceChannel({
+            guild: message.guild,
+            userId: message.author.id,
+            textChannel: sendableChannel,
+            player,
+            musicManager: this.registry?.getMusicManager(),
+            track,
+          });
         },
       });
     });
@@ -513,7 +581,7 @@ export class CardosoBotEngine {
               await interaction.reply({ content: 'Nothing to skip.', flags: MessageFlags.Ephemeral });
               return;
             }
-            musicPlayer.skipGuild(guildId, res.next);
+            await musicPlayer.skipGuild(guildId, res.next);
             if (res.next) {
               await interaction.update({
                 content: '',
@@ -528,7 +596,7 @@ export class CardosoBotEngine {
                     color: 0x64748b,
                     author: '⏭️ CARDOSO AUDIO · QUEUE FINISHED',
                     title: `Skipped ${res.skipped.title}`,
-                    description: 'Queue is now empty. Start another Surah or track anytime!',
+                    description: 'Queue is now empty. Start another track anytime!',
                     footer: 'CARDOSO BOTS',
                     timestamp: true,
                   }),
@@ -581,16 +649,17 @@ export class CardosoBotEngine {
             const picked = musicPlayer.getCachedSearchResult(guildId, interaction.user.id, idx);
             if (!picked) {
               await interaction.editReply({
-                content: 'Natiijada raadintu way dhacday. Mar kale qor `/music search`!',
+                content: 'Search results expired. Please run `!search` or `/search` again.',
               });
               return;
             }
 
-            const member = await interaction.guild.members.fetch(interaction.user.id);
-            const voiceChannelId = member.voice?.channelId ?? null;
-            if (!voiceChannelId) {
+            if (picked.availability === 'metadata_only' || !picked.url) {
+              const sourceLink = picked.sourceUrl ? `\n🔗 Source: ${picked.sourceUrl}` : '';
               await interaction.editReply({
-                content: 'Gal Voice Channel marka hore kadibna guji badhanka Play!',
+                content: `ℹ️ **${picked.title}** (${picked.artist}) is metadata-only and cannot be streamed directly.\n${
+                  picked.unavailableReason ?? 'Direct audio playback is not licensed by this source.'
+                }${sourceLink}`,
               });
               return;
             }
@@ -598,41 +667,50 @@ export class CardosoBotEngine {
             const enqueued = musicManager.enqueue({
               guildId,
               url: picked.url,
+              sourceUrl: picked.sourceUrl,
+              thumbnailUrl: picked.thumbnailUrl,
+              album: picked.album,
               title: picked.title,
               artist: picked.artist,
               source: picked.source,
+              providerLabel: picked.providerLabel,
+              availability: picked.availability,
               durationSeconds: picked.durationSeconds,
               isLiveStream: picked.isLiveStream,
+              streamHeaders: picked.streamHeaders,
+              fallbackUrls: picked.fallbackUrls,
               trustedVerifiedStream: true,
               requestedBy: interaction.user.username,
             });
 
+            let voiceChannelId: string | undefined;
             if (enqueued.startedImmediately) {
-              const textChannel = interaction.channel;
-              await musicPlayer.playTrack(
-                {
-                  guildId,
-                  voiceChannelId,
-                  adapterCreator: interaction.guild.voiceAdapterCreator,
-                  onTrackStart: async (nextTrack) => {
-                    if (textChannel && 'send' in textChannel) {
-                      await textChannel.send(`🎵 **Now Playing Next:** **${nextTrack.title}**`);
-                    }
-                  },
-                },
-                enqueued.track
-              );
+              try {
+                const joined = await startGuildMusicInMemberVoiceChannel({
+                  guild: interaction.guild,
+                  userId: interaction.user.id,
+                  textChannel: interaction.channel,
+                  player: musicPlayer,
+                  musicManager,
+                  track: enqueued.track,
+                });
+                voiceChannelId = joined.voiceChannelId;
+              } catch (voiceErr) {
+                musicPlayer.stopAndDisconnect(guildId);
+                throw voiceErr;
+              }
             }
 
+            const latestState = musicManager.getState(guildId);
             await interaction.editReply({
               content: enqueued.startedImmediately
                 ? ''
-                : `➕ Added to queue (#${enqueued.state.queue.length}): **${enqueued.track.title}**`,
+                : `➕ Added to queue (#${latestState.queue.length}): **${enqueued.track.title}**`,
               ...(enqueued.startedImmediately
                 ? {
                     embeds: [
                       buildDiscordEmbed(
-                        buildNowPlayingEmbed(enqueued.track, enqueued.state, voiceChannelId)
+                        buildNowPlayingEmbed(enqueued.track, latestState, voiceChannelId)
                       ),
                     ],
                     components: [buildMusicControlRow()],
@@ -654,7 +732,9 @@ export class CardosoBotEngine {
 
       if (!interaction.isChatInputCommand()) return;
       try {
-        await this.registry?.dispatchCommand(adaptDiscordInteraction(interaction));
+        await this.registry?.dispatchCommand(
+          adaptDiscordInteraction(interaction, this.registry?.getMusicManager())
+        );
       } catch (error) {
         this.logger.error('Error handling Discord slash command', {
           commandName: interaction.commandName,
