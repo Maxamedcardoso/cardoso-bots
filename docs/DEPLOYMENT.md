@@ -159,6 +159,33 @@ curl -s http://127.0.0.1:4000/api/health
 
 ---
 
+## Option 3 — 24/7 Discord Bot on Free Pterodactyl Panels (Katabump / Bot-Hosting.net)
+
+If you host the **Web + Dashboard** free on **Render.com** and the **Database** free on **Neon.tech**, you can run **only the 24/7 Discord Bot (`apps/bot`)** on any Node.js Pterodactyl panel (no credit card required):
+
+1. Create a **Node.js (v20 or v22)** server on your panel (recommended: `>= 512MB RAM`).
+2. Under **Startup**, configure:
+   - **Git Repo Address:** `https://github.com/YOUR_USERNAME/cardoso-bots.git`
+   - **Branch:** `main`
+   - **Main file / App JS file:** `index.js` *(automatically runs `scripts/start-bot-panel.mjs`, which generates Prisma Client, compiles only the 5 lightweight bot workspaces, and launches `apps/bot/dist/index.js` with a 220MB heap cap!)*
+3. Under **Files**, create a `.env` file containing:
+   ```env
+   NODE_ENV=production
+   DATABASE_URL=postgresql://YOUR_NEON_URL
+   DISCORD_CLIENT_ID=your_client_id
+   DISCORD_BOT_TOKEN=your_discord_bot_token
+   DISCORD_ENABLE_PRIVILEGED_INTENTS=true
+   GEMINI_API_KEY=your_gemini_key
+   GEMINI_MODEL=gemini-2.5-flash
+   GROQ_API_KEY=your_groq_key
+   GROQ_BASE_URL=https://api.groq.com/openai/v1
+   GROQ_MODEL=openai/gpt-oss-20b
+   ```
+4. Click **Start** in the Console tab and wait for `CARDOSO Central Bot Engine (Phase 4) connected to Discord Gateway`.
+5. In **Render Dashboard → `cardoso-bots-web` → Environment**, set `RUN_EMBEDDED_BOT=false` so only one Discord bot instance runs at a time!
+
+---
+
 ## Database Backup & Restore Runbook
 
 ### Daily PostgreSQL Backup (Docker Compose)

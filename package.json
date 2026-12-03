@@ -25,9 +25,12 @@
     "db:generate": "prisma generate --schema=./packages/database/prisma/schema.prisma",
     "db:push": "prisma db push --schema=./packages/database/prisma/schema.prisma",
     "build": "npm --workspace=@cardoso/shared run build && npm --workspace=@cardoso/database run build && npm --workspace=@cardoso/ai run build && npm --workspace=@cardoso/voice run build && npm --workspace=@cardoso/api run build && npm --workspace=@cardoso/bot run build && npm --workspace=@cardoso/web run build",
+    "build:bot": "npm --workspace=@cardoso/shared run build && npm --workspace=@cardoso/database run build && npm --workspace=@cardoso/ai run build && npm --workspace=@cardoso/voice run build && npm --workspace=@cardoso/bot run build",
     "typecheck": "npm --workspace=@cardoso/shared run typecheck && npm --workspace=@cardoso/database run typecheck && npm --workspace=@cardoso/ai run typecheck && npm --workspace=@cardoso/voice run typecheck && npm --workspace=@cardoso/api run typecheck && npm --workspace=@cardoso/bot run typecheck && npm --workspace=@cardoso/web run typecheck",
     "test": "npm --workspace=@cardoso/shared run test && npm --workspace=@cardoso/database run test && npm --workspace=@cardoso/ai run test && npm --workspace=@cardoso/voice run test && npm --workspace=@cardoso/api run test && npm --workspace=@cardoso/bot run test && npm --workspace=@cardoso/web run test",
     "audit:security": "node scripts/security-audit.mjs",
+    "start": "node scripts/start-bot-panel.mjs",
+    "start:bot": "node scripts/start-bot-panel.mjs",
     "start:prod": "node scripts/start-prod.mjs"
   },
   "devDependencies": {
