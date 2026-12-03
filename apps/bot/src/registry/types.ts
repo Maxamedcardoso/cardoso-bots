@@ -14,8 +14,25 @@ import type {
 } from '@cardoso/voice';
 import type { RESTPostAPIChatInputApplicationCommandsJSONBody } from 'discord.js';
 
+export interface DiscordRichEmbedField {
+  name: string;
+  value: string;
+  inline?: boolean;
+}
+
+export interface DiscordRichEmbedSpec {
+  color: number;
+  author?: string;
+  title: string;
+  description?: string;
+  fields?: DiscordRichEmbedField[];
+  footer?: string;
+  timestamp?: boolean;
+}
+
 export interface CommandReplyPayload {
   content: string;
+  embed?: DiscordRichEmbedSpec;
   ephemeral?: boolean;
   withVerifyButton?: boolean;
   withMusicControls?: boolean;

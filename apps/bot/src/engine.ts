@@ -15,6 +15,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   Client,
+  EmbedBuilder,
   Events,
   GatewayIntentBits,
   MessageFlags,
@@ -24,10 +25,28 @@ import {
 } from 'discord.js';
 import type { BotRuntimeConfig } from './config.js';
 import { createCatalogModulePlugins } from './modules/createDefaultModules.js';
-import { formatNowPlayingCard } from './modules/musicModule.js';
+import { buildNowPlayingEmbed } from './modules/musicModule.js';
 import { formatWelcomeTemplate } from './modules/welcomeModule.js';
 import { ModularBotRegistry } from './registry/moduleRegistry.js';
-import type { CommandInteractionLike } from './registry/types.js';
+import type { CommandInteractionLike, DiscordRichEmbedSpec } from './registry/types.js';
+
+function buildDiscordEmbed(spec: DiscordRichEmbedSpec): EmbedBuilder {
+  const embed = new EmbedBuilder().setColor(spec.color).setTitle(spec.title);
+  if (spec.author) embed.setAuthor({ name: spec.author });
+  if (spec.description) embed.setDescription(spec.description);
+  if (spec.fields && spec.fields.length > 0) {
+    embed.addFields(
+      spec.fields.map((f) => ({
+        name: f.name,
+        value: f.value,
+        inline: f.inline ?? false,
+      }))
+    );
+  }
+  if (spec.footer) embed.setFooter({ text: spec.footer });
+  if (spec.timestamp) embed.setTimestamp();
+  return embed;
+}
 
 export const VERIFY_BUTTON_ID = 'cardoso_verify_member';
 export const MUSIC_BTN_PAUSE = 'cardoso_music_pause';
@@ -89,6 +108,7 @@ function adaptDiscordInteraction(
 
   const sendPayload = async (payload: {
     content: string;
+    embed?: DiscordRichEmbedSpec;
     ephemeral?: boolean;
     withVerifyButton?: boolean;
     withMusicControls?: boolean;
@@ -112,14 +132,19 @@ function adaptDiscordInteraction(
       components.push(buildMusicPickRow(payload.musicSearchPickCount));
     }
 
+    const embeds = payload.embed ? [buildDiscordEmbed(payload.embed)] : undefined;
+    const content = embeds ? '' : payload.content;
+
     if (interaction.deferred || interaction.replied) {
       await interaction.editReply({
-        content: payload.content,
+        content,
+        ...(embeds ? { embeds } : {}),
         ...(components.length > 0 ? { components } : {}),
       });
     } else {
       await interaction.reply({
-        content: payload.content,
+        content,
+        ...(embeds ? { embeds } : {}),
         ...(payload.ephemeral !== false ? { flags: MessageFlags.Ephemeral } : {}),
         ...(components.length > 0 ? { components } : {}),
       });
@@ -461,19 +486,22 @@ export class CardosoBotEngine {
               await interaction.reply({ content: 'Nothing is currently playing.', flags: MessageFlags.Ephemeral });
               return;
             }
-            if (cur.status === 'paused') {
-              const st = musicManager.resume(guildId);
-              musicPlayer.resumeGuild(guildId);
-              await interaction.reply({
-                content: `▶️ Resumed **${st.currentTrack?.title ?? 'track'}**.`,
-                flags: MessageFlags.Ephemeral,
-              });
-            } else {
-              const st = musicManager.pause(guildId);
-              musicPlayer.pauseGuild(guildId);
-              await interaction.reply({
-                content: `⏸️ Paused **${st.currentTrack?.title ?? 'track'}**.`,
-                flags: MessageFlags.Ephemeral,
+            const st =
+              cur.status === 'paused'
+                ? (() => {
+                    musicPlayer.resumeGuild(guildId);
+                    return musicManager.resume(guildId);
+                  })()
+                : (() => {
+                    musicPlayer.pauseGuild(guildId);
+                    return musicManager.pause(guildId);
+                  })();
+
+            if (st.currentTrack) {
+              await interaction.update({
+                content: '',
+                embeds: [buildDiscordEmbed(buildNowPlayingEmbed(st.currentTrack, st))],
+                components: [buildMusicControlRow()],
               });
             }
             return;
@@ -486,27 +514,63 @@ export class CardosoBotEngine {
               return;
             }
             musicPlayer.skipGuild(guildId, res.next);
-            await interaction.reply({
-              content: res.next
-                ? `⏭️ Skipped **${res.skipped.title}**. Now playing: **${res.next.title}**.`
-                : `⏭️ Skipped **${res.skipped.title}**. Queue is now empty.`,
-            });
+            if (res.next) {
+              await interaction.update({
+                content: '',
+                embeds: [buildDiscordEmbed(buildNowPlayingEmbed(res.next, res.state))],
+                components: [buildMusicControlRow()],
+              });
+            } else {
+              await interaction.update({
+                content: '',
+                embeds: [
+                  buildDiscordEmbed({
+                    color: 0x64748b,
+                    author: '⏭️ CARDOSO AUDIO · QUEUE FINISHED',
+                    title: `Skipped ${res.skipped.title}`,
+                    description: 'Queue is now empty. Start another Surah or track anytime!',
+                    footer: 'CARDOSO BOTS',
+                    timestamp: true,
+                  }),
+                ],
+                components: [],
+              });
+            }
             return;
           }
 
           if (interaction.customId === MUSIC_BTN_LOOP) {
             const st = musicManager.cycleLoopMode(guildId);
-            await interaction.reply({
-              content: `🔁 Loop mode: **${st.loopMode.toUpperCase()}**.`,
-              flags: MessageFlags.Ephemeral,
-            });
+            if (st.currentTrack) {
+              await interaction.update({
+                content: '',
+                embeds: [buildDiscordEmbed(buildNowPlayingEmbed(st.currentTrack, st))],
+                components: [buildMusicControlRow()],
+              });
+            } else {
+              await interaction.reply({
+                content: `🔁 Loop mode: **${st.loopMode.toUpperCase()}**.`,
+                flags: MessageFlags.Ephemeral,
+              });
+            }
             return;
           }
 
           if (interaction.customId === MUSIC_BTN_STOP) {
             musicPlayer.stopAndDisconnect(guildId);
-            await interaction.reply({
-              content: '⏹️ **CARDOSO MUSIC** stopped playback and left the voice channel.',
+            await interaction.update({
+              content: '',
+              embeds: [
+                buildDiscordEmbed({
+                  color: 0xef4444,
+                  author: '⏹️ CARDOSO AUDIO · STOPPED',
+                  title: 'Playback Stopped',
+                  description: 'Cleared queue and disconnected cleanly from the voice channel.',
+                  footer: `Stopped by ${interaction.user.username} · CARDOSO BOTS`,
+                  timestamp: true,
+                }),
+              ],
+              components: [],
             });
             return;
           }
@@ -562,9 +626,18 @@ export class CardosoBotEngine {
 
             await interaction.editReply({
               content: enqueued.startedImmediately
-                ? formatNowPlayingCard(enqueued.track, enqueued.state, voiceChannelId)
+                ? ''
                 : `➕ Added to queue (#${enqueued.state.queue.length}): **${enqueued.track.title}**`,
-              ...(enqueued.startedImmediately ? { components: [buildMusicControlRow()] } : {}),
+              ...(enqueued.startedImmediately
+                ? {
+                    embeds: [
+                      buildDiscordEmbed(
+                        buildNowPlayingEmbed(enqueued.track, enqueued.state, voiceChannelId)
+                      ),
+                    ],
+                    components: [buildMusicControlRow()],
+                  }
+                : {}),
             });
             return;
           }

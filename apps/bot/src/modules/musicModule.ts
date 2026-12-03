@@ -10,7 +10,7 @@ import {
   type RadioPresetKey,
 } from '@cardoso/voice';
 import { SlashCommandBuilder } from 'discord.js';
-import type { BotModulePlugin } from '../registry/types.js';
+import type { BotModulePlugin, DiscordRichEmbedSpec } from '../registry/types.js';
 
 function sourceLabel(source?: string): string {
   switch (source) {
@@ -21,21 +21,100 @@ function sourceLabel(source?: string): string {
     case 'archive':
       return 'Internet Archive';
     case 'quran':
-      return 'Holy Qur’an Recitation';
+      return 'Holy Qur’an';
     default:
-      return 'Direct HTTPS Audio';
+      return 'Direct Audio';
   }
 }
 
+export function buildNowPlayingEmbed(
+  track: MusicTrack,
+  state: GuildMusicState,
+  voiceChannelId?: string
+): DiscordRichEmbedSpec {
+  const isQuran = track.source === 'quran';
+  const isPaused = state.status === 'paused';
+  const dur = formatDuration(track.durationSeconds, track.isLiveStream);
+  const loopBadge =
+    state.loopMode === 'off' ? 'Off' : state.loopMode === 'track' ? 'Track 🔂' : 'Queue 🔁';
+
+  // Emerald for Qur'an, Neon Cyan for Music, Warm Amber when Paused
+  const color = isPaused ? 0xf59e0b : isQuran ? 0x10b981 : 0x06b6d4;
+  const author = isQuran
+    ? isPaused
+      ? '📖 CARDOSO QURAN · PAUSED'
+      : '📖 CARDOSO QURAN · NOW RECITING'
+    : isPaused
+      ? '🎵 CARDOSO MUSIC · PAUSED'
+      : '🎵 CARDOSO MUSIC · NOW PLAYING';
+
+  const bar = track.isLiveStream
+    ? isPaused
+      ? '⏸️ `▬▬▬▬▬▬▬▬▬▬○`  **PAUSED**'
+      : '🔴 `▬▬▬▬▬▬▬▬▬▬●`  **LIVE 24/7**'
+    : isPaused
+      ? `⏸️ \`▬▬▬▬○▬▬▬▬▬▬\`  **${dur}**`
+      : `▶️ \`▬▬▬●▬▬▬▬▬▬▬\`  **${dur}**`;
+
+  const fields = [
+    {
+      name: isQuran ? '🎙️ Reciter' : '🎤 Artist',
+      value: track.artist || track.sourceHost,
+      inline: true,
+    },
+    {
+      name: '📡 Source',
+      value: sourceLabel(track.source),
+      inline: true,
+    },
+    ...(voiceChannelId
+      ? [
+          {
+            name: '🔊 Voice Channel',
+            value: `<#${voiceChannelId}>`,
+            inline: true,
+          },
+        ]
+      : []),
+    {
+      name: '🎚️ Volume',
+      value: `\`${state.volume}%\``,
+      inline: true,
+    },
+    {
+      name: '🔁 Loop',
+      value: `\`${loopBadge}\``,
+      inline: true,
+    },
+    {
+      name: '📋 Up Next',
+      value: `\`${state.queue.length} track(s)\``,
+      inline: true,
+    },
+  ];
+
+  return {
+    color,
+    author,
+    title: track.title,
+    description: bar,
+    fields,
+    footer: `Requested by ${track.requestedBy} · CARDOSO BOTS`,
+    timestamp: true,
+  };
+}
+
 export function formatNowPlayingCard(track: MusicTrack, state: GuildMusicState, voiceChannelId?: string): string {
+  const isQuran = track.source === 'quran';
   const dur = formatDuration(track.durationSeconds, track.isLiveStream);
   const artistPart = track.artist ? ` — *${track.artist}*` : '';
   const channelPart = voiceChannelId ? ` · <#${voiceChannelId}>` : '';
   const loopBadge = state.loopMode === 'off' ? 'Off' : state.loopMode === 'track' ? 'Track 🔂' : 'Queue 🔁';
   const statusIcon = state.status === 'paused' ? '⏸️ Paused' : '▶️ Now Playing';
+  const brand = isQuran ? '📖 **CARDOSO QURAN' : '🎵 **CARDOSO MUSIC';
 
   return [
-    `🎵 **CARDOSO MUSIC — ${statusIcon}**${channelPart}`,
+    `${brand} — ${statusIcon}**${channelPart}`,
     `**${track.title}**${artistPart}`,
     `⏱️ \`${dur}\` · 📡 \`${sourceLabel(track.source)}\` · 🔊 \`${state.volume}%\` · 🔁 \`${loopBadge}\` · 📋 Queue: \`${state.queue.length}\``,
     `_Requested by ${track.requestedBy}_`,
@@ -181,9 +260,21 @@ export function createMusicModulePlugin(): BotModulePlugin {
           await interaction.reply({
             content: enqueued.startedImmediately
               ? formatNowPlayingCard(enqueued.track, enqueued.state, voiceChannelId)
-              : `➕ Added to queue (#${enqueued.state.queue.length}): **${enqueued.track.title}**${
-                  enqueued.track.artist ? ` — *${enqueued.track.artist}*` : ''
-                } (\`${formatDuration(enqueued.track.durationSeconds, enqueued.track.isLiveStream)}\`)`,
+              : `➕ Added to queue (#${enqueued.state.queue.length}): **${enqueued.track.title}**`,
+            embed: enqueued.startedImmediately
+              ? buildNowPlayingEmbed(enqueued.track, enqueued.state, voiceChannelId)
+              : {
+                  color: 0x8b5cf6,
+                  author: '🎵 CARDOSO MUSIC · ADDED TO QUEUE',
+                  title: enqueued.track.title,
+                  fields: [
+                    { name: '🎤 Artist', value: enqueued.track.artist || enqueued.track.sourceHost, inline: true },
+                    { name: '⏱️ Duration', value: `\`${formatDuration(enqueued.track.durationSeconds, enqueued.track.isLiveStream)}\``, inline: true },
+                    { name: '📋 Position', value: `#${enqueued.state.queue.length}`, inline: true },
+                  ],
+                  footer: `Requested by ${interaction.username} · CARDOSO BOTS`,
+                  timestamp: true,
+                },
             ephemeral: false,
             withMusicControls: enqueued.startedImmediately,
           });
@@ -219,11 +310,15 @@ export function createMusicModulePlugin(): BotModulePlugin {
         );
 
         await interaction.reply({
-          content: [
-            `🔎 **Natiijooyinka Raadinta: "${query}"**`,
-            ...lines,
-            '\n👇 _Guji lambarka hoose si aad toos u shiddo!_',
-          ].join('\n'),
+          content: `🔎 Results for "${query}"`,
+          embed: {
+            color: 0x8b5cf6,
+            author: '🔎 CARDOSO MUSIC · SEARCH RESULTS',
+            title: `Top Matches for "${query}"`,
+            description: lines.join('\n\n'),
+            footer: 'Click a Play button below to start immediately · CARDOSO BOTS',
+            timestamp: true,
+          },
           ephemeral: false,
           musicSearchPickCount: results.length,
         });
@@ -264,6 +359,9 @@ export function createMusicModulePlugin(): BotModulePlugin {
             content: enqueued.startedImmediately
               ? formatNowPlayingCard(enqueued.track, enqueued.state, voiceChannelId)
               : `📻 Added live station to queue (#${enqueued.state.queue.length}): **${enqueued.track.title}**`,
+            embed: enqueued.startedImmediately
+              ? buildNowPlayingEmbed(enqueued.track, enqueued.state, voiceChannelId)
+              : undefined,
             ephemeral: false,
             withMusicControls: enqueued.startedImmediately,
           });
@@ -287,6 +385,7 @@ export function createMusicModulePlugin(): BotModulePlugin {
         }
         await interaction.reply({
           content: formatNowPlayingCard(state.currentTrack, state),
+          embed: buildNowPlayingEmbed(state.currentTrack, state),
           ephemeral: false,
           withMusicControls: true,
         });
@@ -371,6 +470,7 @@ export function createMusicModulePlugin(): BotModulePlugin {
           content: res.next
             ? `⏭️ Skipped **${res.skipped.title}**.\n${formatNowPlayingCard(res.next, res.state)}`
             : `⏭️ Skipped **${res.skipped.title}**. Queue is now empty.`,
+          embed: res.next ? buildNowPlayingEmbed(res.next, res.state) : undefined,
           ephemeral: false,
           withMusicControls: Boolean(res.next),
         });

@@ -11,7 +11,7 @@ import {
 } from '@cardoso/voice';
 import { SlashCommandBuilder } from 'discord.js';
 import type { BotModulePlugin } from '../registry/types.js';
-import { formatNowPlayingCard } from './musicModule.js';
+import { buildNowPlayingEmbed, formatNowPlayingCard } from './musicModule.js';
 
 export function createQuranModulePlugin(): BotModulePlugin {
   const definition = getBotBySlug('cardoso-quran')!;
@@ -97,11 +97,15 @@ export function createQuranModulePlugin(): BotModulePlugin {
           (r, i) => `**${i + 1}.** ${r.name} — *${r.arabicName}* (\`${r.key}\`)`
         );
         await interaction.reply({
-          content: [
-            '📖 **CARDOSO QURAN — 8 Sheekh oo Caalami ah (114 Suuradood)**',
-            ...list,
-            '\nTusaale: `/quran play surah:Ya-Sin reciter:alafasy` ama `/quran radio station:abdulbasit`',
-          ].join('\n'),
+          content: '8 World-Renowned Reciters',
+          embed: {
+            color: 0x10b981,
+            author: '📖 CARDOSO QURAN · 8 SHEIKHS (114 SURAHS)',
+            title: 'World-Renowned Qur’an Reciters',
+            description: list.join('\n'),
+            footer: 'Use /quran play surah:Ya-Sin reciter:alafasy · CARDOSO BOTS',
+            timestamp: true,
+          },
           ephemeral: true,
         });
         return;
@@ -112,16 +116,23 @@ export function createQuranModulePlugin(): BotModulePlugin {
         try {
           const ayah = await fetchQuranAyah(ref);
           await interaction.reply({
-            content: [
-              `📖 **Surah ${ayah.surahName} (${ayah.surahArabic}) — Ayah ${ayah.verseKey}**`,
-              '',
-              `> ${ayah.arabicUthmani}`,
-              '',
-              ayah.somaliTranslation ? `🇸🇴 **Af-Soomaali:** ${ayah.somaliTranslation}` : '',
-              ayah.englishTranslation ? `🇬🇧 **English:** ${ayah.englishTranslation}` : '',
-            ]
-              .filter(Boolean)
-              .join('\n'),
+            content: `Surah ${ayah.surahName} (${ayah.verseKey})`,
+            embed: {
+              color: 0x10b981,
+              author: `📖 CARDOSO QURAN · AYAH ${ayah.verseKey}`,
+              title: `Surah ${ayah.surahName} (${ayah.surahArabic})`,
+              description: `### ${ayah.arabicUthmani}`,
+              fields: [
+                ...(ayah.somaliTranslation
+                  ? [{ name: '🇸🇴 Tarjumaadda Af-Soomaaliga', value: ayah.somaliTranslation, inline: false }]
+                  : []),
+                ...(ayah.englishTranslation
+                  ? [{ name: '🇬🇧 English Translation', value: ayah.englishTranslation, inline: false }]
+                  : []),
+              ],
+              footer: 'Quran.com Official API · CARDOSO QURAN',
+              timestamp: true,
+            },
             ephemeral: false,
           });
         } catch (error) {
@@ -207,7 +218,20 @@ export function createQuranModulePlugin(): BotModulePlugin {
           await interaction.reply({
             content: enqueued.startedImmediately
               ? formatNowPlayingCard(enqueued.track, latestState, voiceChannelId)
-              : `📖 Added to recitation queue (#${latestState.queue.length}): **${enqueued.track.title}** — *${reciter.name}*`,
+              : `📖 Added to recitation queue (#${latestState.queue.length}): **${enqueued.track.title}**`,
+            embed: enqueued.startedImmediately
+              ? buildNowPlayingEmbed(enqueued.track, latestState, voiceChannelId)
+              : {
+                  color: 0x10b981,
+                  author: '📖 CARDOSO QURAN · ADDED TO QUEUE',
+                  title: enqueued.track.title,
+                  fields: [
+                    { name: '🎙️ Reciter', value: reciter.name, inline: true },
+                    { name: '📋 Queue Position', value: `#${latestState.queue.length}`, inline: true },
+                  ],
+                  footer: `Requested by ${interaction.username} · CARDOSO QURAN`,
+                  timestamp: true,
+                },
             ephemeral: false,
             withMusicControls: enqueued.startedImmediately,
           });
@@ -255,6 +279,9 @@ export function createQuranModulePlugin(): BotModulePlugin {
             content: enqueued.startedImmediately
               ? formatNowPlayingCard(enqueued.track, enqueued.state, voiceChannelId)
               : `📻 Added live Quran radio (#${enqueued.state.queue.length}): **${enqueued.track.title}**`,
+            embed: enqueued.startedImmediately
+              ? buildNowPlayingEmbed(enqueued.track, enqueued.state, voiceChannelId)
+              : undefined,
             ephemeral: false,
             withMusicControls: enqueued.startedImmediately,
           });
