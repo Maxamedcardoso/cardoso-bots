@@ -1,9 +1,16 @@
 import crypto from 'node:crypto';
 
+export type MusicSourceKind = 'audius' | 'radio' | 'archive' | 'direct';
+export type MusicLoopMode = 'off' | 'track' | 'queue';
+
 export interface MusicTrack {
   id: string;
   url: string;
   title: string;
+  artist?: string;
+  source?: MusicSourceKind;
+  durationSeconds?: number;
+  isLiveStream?: boolean;
   requestedBy: string;
   sourceHost: string;
   addedAt: string;
@@ -13,12 +20,14 @@ export interface GuildMusicState {
   guildId: string;
   playbackOnly: true; // Privacy invariant: CARDOSO MUSIC never listens to voice audio
   status: 'idle' | 'playing' | 'paused';
+  loopMode: MusicLoopMode;
+  volume: number; // 10 - 150 percent
   currentTrack: MusicTrack | null;
   queue: MusicTrack[];
   updatedAt: string;
 }
 
-const DIRECT_AUDIO_EXTENSIONS = ['.mp3', '.ogg', '.wav', '.flac', '.aac', '.opus', '.m3u8'];
+const DIRECT_AUDIO_EXTENSIONS = ['.mp3', '.ogg', '.wav', '.flac', '.aac', '.opus', '.m3u8', '.m4a'];
 
 const AUTHORIZED_PUBLIC_HOSTS = new Set([
   'archive.org',
@@ -26,9 +35,15 @@ const AUTHORIZED_PUBLIC_HOSTS = new Set([
   'cdn.pixabay.com',
   'freesound.org',
   'cdn.freesound.org',
+  'api.audius.co',
+  'discoveryprovider.audius.co',
   'stream.radioparadise.com',
   'ice1.somafm.com',
   'ice2.somafm.com',
+  'ice4.somafm.com',
+  'radio.mp3islam.com',
+  'das-sa39.cdnstream1.com',
+  'serverkw.quran-uni.com',
 ]);
 
 const BLOCKED_SCRAPING_HOSTS = [
@@ -49,16 +64,40 @@ export interface AudioSourceValidationResult {
   reason?: string;
 }
 
+function isPrivateOrLoopbackHost(host: string): boolean {
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '0.0.0.0' ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host.startsWith('169.254.') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  const match172 = /^172\.(\d+)\./.exec(host);
+  if (match172) {
+    const second = Number(match172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
 /**
  * Enforces copyright and provider Terms of Service compliance for CARDOSO MUSIC:
  * - Requires HTTPS
+ * - Blocks SSRF private/local addresses
  * - Blocks unauthorized third-party streaming/scraping platforms (YouTube/Spotify/etc.)
  * - Accepts direct authorized audio URLs (.mp3, .ogg, .wav, .flac, .aac, .opus, .m3u8)
- *   or approved licensed/public-domain audio hosts.
+ *   or approved licensed/public-domain/verified-search audio hosts.
  */
 export function validateAuthorizedAudioSource(
   rawUrl: string,
-  extraAllowedHosts: string[] = []
+  extraAllowedHosts: string[] = [],
+  options: { trustedVerifiedStream?: boolean } = {}
 ): AudioSourceValidationResult {
   let parsed: URL;
   try {
@@ -79,15 +118,7 @@ export function validateAuthorizedAudioSource(
 
   const host = parsed.hostname.toLowerCase();
 
-  // Block SSRF to private loopback/LAN addresses
-  if (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '::1' ||
-    host.startsWith('10.') ||
-    host.startsWith('192.168.') ||
-    host.endsWith('.local')
-  ) {
+  if (isPrivateOrLoopbackHost(host)) {
     return {
       allowed: false,
       reason: 'Private/local network URLs are blocked for security.',
@@ -98,14 +129,19 @@ export function validateAuthorizedAudioSource(
     return {
       allowed: false,
       reason:
-        'CARDOSO MUSIC respects copyright and provider Terms of Service and does not scrape or rip YouTube, Spotify, SoundCloud, or Apple Music. Provide a direct licensed/royalty-free HTTPS audio stream URL (.mp3, .ogg, .wav, Wikimedia, Archive.org, or Icecast radio).',
+        'CARDOSO MUSIC respects copyright and provider Terms of Service and does not scrape or rip YouTube, Spotify, SoundCloud, or Apple Music. Search by song/radio name (e.g. `/music play query:lofi` or `/music radio`) or provide a direct authorized HTTPS audio URL.',
     };
   }
 
   const pathnameLower = parsed.pathname.toLowerCase();
   const hasAudioExtension = DIRECT_AUDIO_EXTENSIONS.some((ext) => pathnameLower.endsWith(ext));
   const extraSet = new Set(extraAllowedHosts.map((h) => h.toLowerCase()));
-  const isApprovedHost = AUTHORIZED_PUBLIC_HOSTS.has(host) || extraSet.has(host);
+  const isApprovedHost =
+    Boolean(options.trustedVerifiedStream) ||
+    AUTHORIZED_PUBLIC_HOSTS.has(host) ||
+    extraSet.has(host) ||
+    host.endsWith('.audius.co') ||
+    host.endsWith('.archive.org');
 
   if (!hasAudioExtension && !isApprovedHost) {
     return {
@@ -147,6 +183,8 @@ export class MusicQueueManager {
       guildId,
       playbackOnly: true,
       status: 'idle',
+      loopMode: 'off',
+      volume: 85,
       currentTrack: null,
       queue: [],
       updatedAt: new Date().toISOString(),
@@ -157,15 +195,22 @@ export class MusicQueueManager {
     guildId: string;
     url: string;
     title?: string;
+    artist?: string;
+    source?: MusicSourceKind;
+    durationSeconds?: number;
+    isLiveStream?: boolean;
+    trustedVerifiedStream?: boolean;
     requestedBy: string;
   }): { track: MusicTrack; startedImmediately: boolean; state: GuildMusicState } {
     if (this.isVoiceAiBusy?.(input.guildId)) {
       throw new Error(
-        'CARDOSO VOICE AI is currently active in a voice channel in this server. Disconnect Voice AI with `/voice leave` before starting music playback.'
+        'CARDOSO VOICE AI is currently active in a voice channel in this server. Disconnect Voice AI with `/leave` before starting music playback.'
       );
     }
 
-    const validation = validateAuthorizedAudioSource(input.url, this.extraAllowedHosts);
+    const validation = validateAuthorizedAudioSource(input.url, this.extraAllowedHosts, {
+      trustedVerifiedStream: input.trustedVerifiedStream,
+    });
     if (!validation.allowed || !validation.normalizedUrl || !validation.host) {
       throw new Error(validation.reason ?? 'Unauthorized audio source.');
     }
@@ -174,6 +219,8 @@ export class MusicQueueManager {
       guildId: input.guildId,
       playbackOnly: true as const,
       status: 'idle' as const,
+      loopMode: 'off' as const,
+      volume: 85,
       currentTrack: null,
       queue: [],
       updatedAt: new Date().toISOString(),
@@ -181,12 +228,18 @@ export class MusicQueueManager {
 
     const inferredName =
       input.title?.trim() ||
-      decodeURIComponent(new URL(validation.normalizedUrl).pathname.split('/').pop() || validation.host);
+      decodeURIComponent(
+        new URL(validation.normalizedUrl).pathname.split('/').pop() || validation.host
+      );
 
     const track: MusicTrack = {
       id: `trk_${crypto.randomBytes(3).toString('hex')}`,
       url: validation.normalizedUrl,
-      title: inferredName.slice(0, 100),
+      title: inferredName.slice(0, 120),
+      artist: input.artist?.trim() ? input.artist.trim().slice(0, 80) : undefined,
+      source: input.source ?? 'direct',
+      durationSeconds: input.durationSeconds,
+      isLiveStream: input.isLiveStream,
       requestedBy: input.requestedBy,
       sourceHost: validation.host,
       addedAt: new Date().toISOString(),
@@ -232,6 +285,76 @@ export class MusicQueueManager {
     state.status = 'playing';
     state.updatedAt = new Date().toISOString();
     return this.getState(guildId);
+  }
+
+  setLoopMode(guildId: string, mode: MusicLoopMode): GuildMusicState {
+    const state = this.states.get(guildId) ?? {
+      guildId,
+      playbackOnly: true as const,
+      status: 'idle' as const,
+      loopMode: 'off' as const,
+      volume: 85,
+      currentTrack: null,
+      queue: [],
+      updatedAt: new Date().toISOString(),
+    };
+    state.loopMode = mode;
+    state.updatedAt = new Date().toISOString();
+    this.states.set(guildId, state);
+    return this.getState(guildId);
+  }
+
+  cycleLoopMode(guildId: string): GuildMusicState {
+    const current = this.getState(guildId).loopMode;
+    const next: MusicLoopMode =
+      current === 'off' ? 'track' : current === 'track' ? 'queue' : 'off';
+    return this.setLoopMode(guildId, next);
+  }
+
+  setVolume(guildId: string, percent: number): GuildMusicState {
+    const clamped = Math.max(10, Math.min(150, Math.round(percent)));
+    const state = this.states.get(guildId) ?? {
+      guildId,
+      playbackOnly: true as const,
+      status: 'idle' as const,
+      loopMode: 'off' as const,
+      volume: clamped,
+      currentTrack: null,
+      queue: [],
+      updatedAt: new Date().toISOString(),
+    };
+    state.volume = clamped;
+    state.updatedAt = new Date().toISOString();
+    this.states.set(guildId, state);
+    return this.getState(guildId);
+  }
+
+  /**
+   * Called automatically when the active audio stream finishes naturally.
+   * Respects `track` loop and `queue` loop modes.
+   */
+  advanceTrack(guildId: string): { previous: MusicTrack | null; next: MusicTrack | null; state: GuildMusicState } {
+    const state = this.states.get(guildId);
+    if (!state || !state.currentTrack) {
+      return { previous: null, next: null, state: this.getState(guildId) };
+    }
+
+    const previous = state.currentTrack;
+    if (state.loopMode === 'track') {
+      state.status = 'playing';
+      state.updatedAt = new Date().toISOString();
+      return { previous, next: previous, state: this.getState(guildId) };
+    }
+
+    if (state.loopMode === 'queue') {
+      state.queue.push(previous);
+    }
+
+    const next = state.queue.shift() ?? null;
+    state.currentTrack = next;
+    state.status = next ? 'playing' : 'idle';
+    state.updatedAt = new Date().toISOString();
+    return { previous, next, state: this.getState(guildId) };
   }
 
   skip(guildId: string): { skipped: MusicTrack | null; next: MusicTrack | null; state: GuildMusicState } {

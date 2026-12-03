@@ -4,9 +4,12 @@ import { describe, expect, it } from 'vitest';
 import {
   computePcm16Rms,
   expandSpokenText,
+  formatDuration,
   isNoiseOrHallucinationTranscript,
   MusicQueueManager,
   pcm48kStereoToWav16kMono,
+  RADIO_PRESETS,
+  resolveMusicInput,
   validateAuthorizedAudioSource,
   VoiceSessionManager,
   wavToPcm48kStereo,
@@ -216,5 +219,58 @@ describe('@cardoso/voice Phase 5 Voice AI Pipeline & Copyright-Compliant Music',
     expect(skipped.next?.title).toBe('Track Two');
 
     expect(music.stop('guild-m1').status).toBe('idle');
+  });
+
+  it('supports CARDOSO MUSIC v2 presets, Audius streams, loop modes, auto-advance, and volume bounds', async () => {
+    // 1. Instant presets resolve without needing external network calls
+    const quran = await resolveMusicInput('quran');
+    expect(quran.result.url).toBe(RADIO_PRESETS.quran.url);
+    expect(quran.result.isLiveStream).toBe(true);
+    expect(formatDuration(undefined, true)).toBe('LIVE');
+    expect(formatDuration(185, false)).toBe('3:05');
+
+    // 2. Official Audius stream URLs are authorized while YouTube remains strictly blocked
+    expect(
+      validateAuthorizedAudioSource('https://api.audius.co/v1/tracks/95wro/stream?app_name=cardoso_bots')
+        .allowed
+    ).toBe(true);
+    await expect(resolveMusicInput('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).rejects.toThrow(
+      /copyright/i
+    );
+
+    // 3. Loop modes (track & queue) + volume clamping
+    const music = new MusicQueueManager();
+    music.enqueue({
+      guildId: 'g-v2',
+      url: 'https://api.audius.co/v1/tracks/95wro/stream?app_name=cardoso_bots',
+      title: 'Lofi Sky',
+      artist: 'Lofi Beats',
+      source: 'audius',
+      durationSeconds: 71,
+      requestedBy: 'tester',
+    });
+    music.enqueue({
+      guildId: 'g-v2',
+      url: RADIO_PRESETS.chill.url,
+      title: 'Chill Stream',
+      source: 'radio',
+      isLiveStream: true,
+      requestedBy: 'tester',
+    });
+
+    expect(music.setVolume('g-v2', 200).volume).toBe(150);
+    expect(music.setVolume('g-v2', 2).volume).toBe(10);
+
+    // Track loop repeats current track
+    music.setLoopMode('g-v2', 'track');
+    expect(music.advanceTrack('g-v2').next?.title).toBe('Lofi Sky');
+
+    // Queue loop rotates finished track to the back
+    music.setLoopMode('g-v2', 'queue');
+    const rot1 = music.advanceTrack('g-v2');
+    expect(rot1.next?.title).toBe('Chill Stream');
+    expect(rot1.state.queue[0]?.title).toBe('Lofi Sky');
+
+    expect(music.cycleLoopMode('g-v2').loopMode).toBe('off');
   });
 });

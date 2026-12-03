@@ -24,11 +24,56 @@ import {
 } from 'discord.js';
 import type { BotRuntimeConfig } from './config.js';
 import { createCatalogModulePlugins } from './modules/createDefaultModules.js';
+import { formatNowPlayingCard } from './modules/musicModule.js';
 import { formatWelcomeTemplate } from './modules/welcomeModule.js';
 import { ModularBotRegistry } from './registry/moduleRegistry.js';
 import type { CommandInteractionLike } from './registry/types.js';
 
 export const VERIFY_BUTTON_ID = 'cardoso_verify_member';
+export const MUSIC_BTN_PAUSE = 'cardoso_music_pause';
+export const MUSIC_BTN_SKIP = 'cardoso_music_skip';
+export const MUSIC_BTN_LOOP = 'cardoso_music_loop';
+export const MUSIC_BTN_STOP = 'cardoso_music_stop';
+export const MUSIC_BTN_PICK_PREFIX = 'cardoso_music_pick:';
+
+function buildMusicControlRow(): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(MUSIC_BTN_PAUSE)
+      .setLabel('Pause / Resume')
+      .setEmoji('⏯️')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(MUSIC_BTN_SKIP)
+      .setLabel('Skip')
+      .setEmoji('⏭️')
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(MUSIC_BTN_LOOP)
+      .setLabel('Loop')
+      .setEmoji('🔁')
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(MUSIC_BTN_STOP)
+      .setLabel('Stop')
+      .setEmoji('⏹️')
+      .setStyle(ButtonStyle.Danger)
+  );
+}
+
+function buildMusicPickRow(count: number): ActionRowBuilder<ButtonBuilder> {
+  const row = new ActionRowBuilder<ButtonBuilder>();
+  const capped = Math.max(1, Math.min(5, count));
+  for (let i = 0; i < capped; i++) {
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`${MUSIC_BTN_PICK_PREFIX}${i}`)
+        .setLabel(`Play #${i + 1}`)
+        .setStyle(ButtonStyle.Success)
+    );
+  }
+  return row;
+}
 
 function adaptDiscordInteraction(
   interaction: ChatInputCommandInteraction
@@ -46,28 +91,37 @@ function adaptDiscordInteraction(
     content: string;
     ephemeral?: boolean;
     withVerifyButton?: boolean;
+    withMusicControls?: boolean;
+    musicSearchPickCount?: number;
   }) => {
-    const components = payload.withVerifyButton
-      ? [
-          new ActionRowBuilder<ButtonBuilder>().addComponents(
-            new ButtonBuilder()
-              .setCustomId(VERIFY_BUTTON_ID)
-              .setLabel('Verify Me')
-              .setStyle(ButtonStyle.Success)
-          ),
-        ]
-      : undefined;
+    const components: ActionRowBuilder<ButtonBuilder>[] = [];
+    if (payload.withVerifyButton) {
+      components.push(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder()
+            .setCustomId(VERIFY_BUTTON_ID)
+            .setLabel('Verify Me')
+            .setStyle(ButtonStyle.Success)
+        )
+      );
+    }
+    if (payload.withMusicControls) {
+      components.push(buildMusicControlRow());
+    }
+    if (payload.musicSearchPickCount && payload.musicSearchPickCount > 0) {
+      components.push(buildMusicPickRow(payload.musicSearchPickCount));
+    }
 
     if (interaction.deferred || interaction.replied) {
       await interaction.editReply({
         content: payload.content,
-        ...(components ? { components } : {}),
+        ...(components.length > 0 ? { components } : {}),
       });
     } else {
       await interaction.reply({
         content: payload.content,
         ...(payload.ephemeral !== false ? { flags: MessageFlags.Ephemeral } : {}),
-        ...(components ? { components } : {}),
+        ...(components.length > 0 ? { components } : {}),
       });
     }
   };
@@ -153,6 +207,35 @@ function adaptDiscordInteraction(
       });
 
       return { voiceChannelId: targetChannelId, consentNotice };
+    },
+    playMusicInCurrentVoiceChannel: async (player, track) => {
+      const guild = interaction.guild;
+      if (!guild) {
+        throw new Error('Music commands must be run inside a Discord server.');
+      }
+
+      const member = await guild.members.fetch(interaction.user.id);
+      const targetChannelId = member.voice?.channelId ?? null;
+      if (!targetChannelId) {
+        throw new Error('Gal Voice Channel marka hore kadibna qor `/music play` ama `/music radio`!');
+      }
+
+      const textChannel = interaction.channel;
+      await player.playTrack(
+        {
+          guildId: guild.id,
+          voiceChannelId: targetChannelId,
+          adapterCreator: guild.voiceAdapterCreator,
+          onTrackStart: async (nextTrack) => {
+            if (textChannel && 'send' in textChannel) {
+              await textChannel.send(`🎵 **Now Playing Next:** **${nextTrack.title}**`);
+            }
+          },
+        },
+        track
+      );
+
+      return { voiceChannelId: targetChannelId };
     },
   };
 }
@@ -361,6 +444,137 @@ export class CardosoBotEngine {
             content: 'Unable to assign verified role. Please ensure the CARDOSO bot role is above the target role.',
             ephemeral: true,
           });
+        }
+        return;
+      }
+
+      if (interaction.isButton() && interaction.customId.startsWith('cardoso_music_')) {
+        if (!interaction.guild || !this.registry) return;
+        const guildId = interaction.guild.id;
+        const musicManager = this.registry.getMusicManager();
+        const musicPlayer = this.registry.getMusicPlayer();
+
+        try {
+          if (interaction.customId === MUSIC_BTN_PAUSE) {
+            const cur = musicManager.getState(guildId);
+            if (!cur.currentTrack) {
+              await interaction.reply({ content: 'Nothing is currently playing.', flags: MessageFlags.Ephemeral });
+              return;
+            }
+            if (cur.status === 'paused') {
+              const st = musicManager.resume(guildId);
+              musicPlayer.resumeGuild(guildId);
+              await interaction.reply({
+                content: `▶️ Resumed **${st.currentTrack?.title ?? 'track'}**.`,
+                flags: MessageFlags.Ephemeral,
+              });
+            } else {
+              const st = musicManager.pause(guildId);
+              musicPlayer.pauseGuild(guildId);
+              await interaction.reply({
+                content: `⏸️ Paused **${st.currentTrack?.title ?? 'track'}**.`,
+                flags: MessageFlags.Ephemeral,
+              });
+            }
+            return;
+          }
+
+          if (interaction.customId === MUSIC_BTN_SKIP) {
+            const res = musicManager.skip(guildId);
+            if (!res.skipped) {
+              await interaction.reply({ content: 'Nothing to skip.', flags: MessageFlags.Ephemeral });
+              return;
+            }
+            musicPlayer.skipGuild(guildId, res.next);
+            await interaction.reply({
+              content: res.next
+                ? `⏭️ Skipped **${res.skipped.title}**. Now playing: **${res.next.title}**.`
+                : `⏭️ Skipped **${res.skipped.title}**. Queue is now empty.`,
+            });
+            return;
+          }
+
+          if (interaction.customId === MUSIC_BTN_LOOP) {
+            const st = musicManager.cycleLoopMode(guildId);
+            await interaction.reply({
+              content: `🔁 Loop mode: **${st.loopMode.toUpperCase()}**.`,
+              flags: MessageFlags.Ephemeral,
+            });
+            return;
+          }
+
+          if (interaction.customId === MUSIC_BTN_STOP) {
+            musicPlayer.stopAndDisconnect(guildId);
+            await interaction.reply({
+              content: '⏹️ **CARDOSO MUSIC** stopped playback and left the voice channel.',
+            });
+            return;
+          }
+
+          if (interaction.customId.startsWith(MUSIC_BTN_PICK_PREFIX)) {
+            await interaction.deferReply();
+            const idx = Number(interaction.customId.slice(MUSIC_BTN_PICK_PREFIX.length));
+            const picked = musicPlayer.getCachedSearchResult(guildId, interaction.user.id, idx);
+            if (!picked) {
+              await interaction.editReply({
+                content: 'Natiijada raadintu way dhacday. Mar kale qor `/music search`!',
+              });
+              return;
+            }
+
+            const member = await interaction.guild.members.fetch(interaction.user.id);
+            const voiceChannelId = member.voice?.channelId ?? null;
+            if (!voiceChannelId) {
+              await interaction.editReply({
+                content: 'Gal Voice Channel marka hore kadibna guji badhanka Play!',
+              });
+              return;
+            }
+
+            const enqueued = musicManager.enqueue({
+              guildId,
+              url: picked.url,
+              title: picked.title,
+              artist: picked.artist,
+              source: picked.source,
+              durationSeconds: picked.durationSeconds,
+              isLiveStream: picked.isLiveStream,
+              trustedVerifiedStream: true,
+              requestedBy: interaction.user.username,
+            });
+
+            if (enqueued.startedImmediately) {
+              const textChannel = interaction.channel;
+              await musicPlayer.playTrack(
+                {
+                  guildId,
+                  voiceChannelId,
+                  adapterCreator: interaction.guild.voiceAdapterCreator,
+                  onTrackStart: async (nextTrack) => {
+                    if (textChannel && 'send' in textChannel) {
+                      await textChannel.send(`🎵 **Now Playing Next:** **${nextTrack.title}**`);
+                    }
+                  },
+                },
+                enqueued.track
+              );
+            }
+
+            await interaction.editReply({
+              content: enqueued.startedImmediately
+                ? formatNowPlayingCard(enqueued.track, enqueued.state, voiceChannelId)
+                : `➕ Added to queue (#${enqueued.state.queue.length}): **${enqueued.track.title}**`,
+              ...(enqueued.startedImmediately ? { components: [buildMusicControlRow()] } : {}),
+            });
+            return;
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Music button action failed.';
+          if (interaction.deferred || interaction.replied) {
+            await interaction.editReply({ content: msg }).catch(() => undefined);
+          } else {
+            await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => undefined);
+          }
         }
         return;
       }

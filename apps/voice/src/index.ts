@@ -5,4 +5,6 @@ export * from './stt/whisperAdapter.js';
 export * from './tts/piperAdapter.js';
 export * from './pipeline/voiceSessionManager.js';
 export * from './music/musicQueueManager.js';
+export * from './music/musicSearch.js';
+export * from './music/discordMusicPlayer.js';
 export * from './discordVoiceBridge.js';

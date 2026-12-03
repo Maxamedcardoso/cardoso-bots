@@ -6,6 +6,7 @@ import type {
 } from '@cardoso/database';
 import {
   AzureNeuralTtsAdapter,
+  DiscordMusicPlayer,
   DiscordVoiceBridge,
   GroqOrpheusTtsAdapter,
   GroqWhisperSttAdapter,
@@ -75,6 +76,7 @@ export class ModularBotRegistry {
   private readonly aiEngine: CentralAiEngine;
   private readonly voiceManager: VoiceSessionManager;
   private readonly musicManager: MusicQueueManager;
+  private readonly musicPlayer: DiscordMusicPlayer;
   private readonly voiceBridge: DiscordVoiceBridge;
   private readonly logger: StructuredLogger;
 
@@ -84,6 +86,7 @@ export class ModularBotRegistry {
     aiEngine: CentralAiEngine;
     voiceManager?: VoiceSessionManager;
     musicManager?: MusicQueueManager;
+    musicPlayer?: DiscordMusicPlayer;
     voiceBridge?: DiscordVoiceBridge;
     logger: StructuredLogger;
   }) {
@@ -143,12 +146,27 @@ export class ModularBotRegistry {
               ],
         logger: deps.logger,
       });
+    const extraMusicHosts = (process.env.MUSIC_ALLOWED_HOSTS ?? '')
+      .split(',')
+      .map((h) => h.trim())
+      .filter(Boolean);
     this.musicManager =
       deps.musicManager ??
       new MusicQueueManager({
+        extraAllowedHosts: extraMusicHosts,
         isVoiceAiBusy: (guildId) => this.voiceManager.hasActiveSession(guildId),
       });
+    this.musicPlayer =
+      deps.musicPlayer ?? new DiscordMusicPlayer(this.musicManager, deps.logger);
     this.voiceBridge = deps.voiceBridge ?? new DiscordVoiceBridge(this.voiceManager, deps.logger);
+  }
+
+  getMusicManager(): MusicQueueManager {
+    return this.musicManager;
+  }
+
+  getMusicPlayer(): DiscordMusicPlayer {
+    return this.musicPlayer;
   }
 
   register(plugin: BotModulePlugin): void {
@@ -325,6 +343,7 @@ export class ModularBotRegistry {
       aiEngine: this.aiEngine,
       voiceManager: this.voiceManager,
       musicManager: this.musicManager,
+      musicPlayer: this.musicPlayer,
       voiceBridge: this.voiceBridge,
       logger: this.logger,
       registeredModulesCount: this.modules.size,

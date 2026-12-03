@@ -6,8 +6,10 @@ import type {
 } from '@cardoso/database';
 import type { BotDefinition } from '@cardoso/shared';
 import type {
+  DiscordMusicPlayer,
   DiscordVoiceBridge,
   MusicQueueManager,
+  MusicTrack,
   VoiceSessionManager,
 } from '@cardoso/voice';
 import type { RESTPostAPIChatInputApplicationCommandsJSONBody } from 'discord.js';
@@ -16,6 +18,8 @@ export interface CommandReplyPayload {
   content: string;
   ephemeral?: boolean;
   withVerifyButton?: boolean;
+  withMusicControls?: boolean;
+  musicSearchPickCount?: number;
 }
 
 export interface CommandUserOption {
@@ -56,6 +60,10 @@ export interface CommandInteractionLike {
     overrideChannelId?: string | null,
     autoListen?: boolean
   ) => Promise<{ voiceChannelId: string; consentNotice: string }>;
+  playMusicInCurrentVoiceChannel?: (
+    player: DiscordMusicPlayer,
+    track: MusicTrack
+  ) => Promise<{ voiceChannelId: string }>;
 }
 
 export interface GuildMessageEventLike {
@@ -80,6 +88,7 @@ export interface BotModuleContext {
   aiEngine: CentralAiEngine;
   voiceManager: VoiceSessionManager;
   musicManager: MusicQueueManager;
+  musicPlayer: DiscordMusicPlayer;
   voiceBridge: DiscordVoiceBridge;
   logger: StructuredLogger;
   registeredModulesCount: number;
