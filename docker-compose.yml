@@ -46,6 +46,7 @@ services:
       API_HOST: 0.0.0.0
       PORT: 4000
       SERVE_WEB_DIST: "true"
+      RUN_EMBEDDED_BOT: "false"
       DATABASE_URL: postgresql://${POSTGRES_USER:-cardoso}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-cardoso_bots}?schema=public
     ports:
       - "${PUBLIC_HTTP_PORT:-4000}:4000"

@@ -10,12 +10,15 @@
 #   - Free Web Services include automatic HTTPS, custom domains, and 512MB RAM,
 #     but spin down after 15 minutes of inactivity (~30-60s cold start on wake)
 #     and have an ephemeral local filesystem.
+#   - With `RUN_EMBEDDED_BOT=true` below, `cardoso-bots-web` automatically launches
+#     BOTH the Web/API server AND the Discord Bot Engine inside the same container
+#     whenever Render is awake (Bot goes offline when the Free Web Service sleeps).
 #   - To keep accounts, dashboards, and bot settings permanent on Free Tier,
-#     add a free external PostgreSQL DATABASE_URL (e.g. Neon.tech or Supabase.com)
-#     and run `npm run db:push` once against that DATABASE_URL.
-#   - For 24/7 Discord Bot Gateway uptime (persistent WebSocket), uncomment the
-#     optional `cardoso-bots-bot` worker below (Render paid starter plan) OR
-#     self-host the bot container with `docker compose up -d bot` on a VPS/PC.
+#     use a free external PostgreSQL DATABASE_URL (e.g. Neon.tech or Supabase.com).
+#   - For guaranteed 24/7 uninterrupted Discord Bot Gateway uptime, set
+#     `RUN_EMBEDDED_BOT=false` on the web service and enable the dedicated
+#     `cardoso-bots-bot` worker below (Render paid Starter plan) OR self-host
+#     with `docker compose up -d bot` on a VPS.
 # =============================================================================
 
 services:
@@ -35,6 +38,14 @@ services:
         value: 0.0.0.0
       - key: SERVE_WEB_DIST
         value: "true"
+      - key: RUN_EMBEDDED_BOT
+        value: "true"
+      - key: DISCORD_ENABLE_PRIVILEGED_INTENTS
+        value: "true"
+      - key: FFMPEG_PATH
+        value: ffmpeg
+      - key: VOICE_ORPHEUS_VOICE
+        value: troy
       - key: LOG_LEVEL
         value: info
       - key: SESSION_SECRET

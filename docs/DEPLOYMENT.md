@@ -26,9 +26,10 @@ The root [`Dockerfile`](../Dockerfile) builds both the **React Frontend (`apps/w
 
 ### Honest Render.com Free Tier Transparency
 - **Included Free:** Automatic HTTPS/TLS, custom domain support, 512MB RAM, Docker runtime, and automatic deploys on every `git push`.
-- **Sleep Limit:** Render Free Web Services spin down after **15 minutes of inactivity** (first visitor waits ~30–60s for cold wake).
+- **Unified Web + Embedded Bot Mode (`RUN_EMBEDDED_BOT=true`):** In [`render.yaml`](../render.yaml), `cardoso-bots-web` runs [`scripts/start-prod.mjs`](../scripts/start-prod.mjs), which launches BOTH the Web/API server AND the Discord Bot Engine (with FFmpeg) inside the same container — so your Discord bot comes online automatically with zero extra hosting cost whenever Render is awake!
+- **Sleep Limit:** Render Free Web Services spin down after **15 minutes of inactivity** (first visitor waits ~30–60s for cold wake). When Render sleeps, the embedded Discord bot also goes offline until the service wakes up.
 - **Ephemeral Local Disk:** Local files inside `/app/apps/api/data` reset on every redeploy/restart. To persist accounts, dashboards, and server settings permanently on Free Tier, attach a **free external PostgreSQL database** (Step 2 below).
-- **24/7 Discord Bot Gateway:** Render Free Tier does **not** include Background Workers. For a 24/7 online Discord Bot (`apps/bot`), either:
+- **24/7 Uninterrupted Discord Bot Gateway:** If you need 24/7 uninterrupted bot uptime without Render's 15-minute free sleep limit, set `RUN_EMBEDDED_BOT=false` on the web service and either:
   1. Uncomment the `cardoso-bots-bot` worker in [`render.yaml`](../render.yaml) (requires a paid Render Starter plan), **or**
   2. Run `apps/bot` via Docker Compose on a VPS (`docker compose up -d bot`) or locally (`npm run dev:bot`) connected to the exact same Neon/Supabase `DATABASE_URL`.
 
