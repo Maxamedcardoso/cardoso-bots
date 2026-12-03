@@ -16,6 +16,7 @@ npm-debug.log*
 
 # Build & test artifacts
 **/dist/
+dist-panel/
 **/.vite/
 coverage/
 *.tsbuildinfo

@@ -1,8 +1,7 @@
-import { ArrowUpRight, Globe2, Terminal } from 'lucide-react';
+import { ArrowUpRight, Terminal } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { BotDefinition } from '@cardoso/shared';
 import { BotIcon } from './BotIcon';
-import { PhaseBadge, ResourceBadge } from './StatusBadge';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface BotCardProps {
@@ -22,50 +21,37 @@ export function BotCard({ bot }: BotCardProps) {
       />
 
       <div>
-        <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="mb-4 flex items-center justify-between gap-3">
           <div
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-white/10 shadow-inner"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/10 shadow-inner"
             style={{
-              backgroundImage: `linear-gradient(135deg, ${bot.accentFrom}28, ${bot.accentTo}28)`,
+              backgroundImage: `linear-gradient(135deg, ${bot.accentFrom}30, ${bot.accentTo}30)`,
             }}
           >
             <BotIcon name={bot.icon} className="h-6 w-6 text-cyan-200" />
           </div>
 
-          <div className="flex flex-wrap justify-end gap-1.5">
-            <ResourceBadge profile={bot.resourceProfile} />
-            <PhaseBadge phase={bot.releasePhase} />
-          </div>
-        </div>
-
-        <p className="text-xs font-semibold uppercase tracking-wider text-cyan-300/90">
-          {bot.categoryLabel}
-        </p>
-        <h3 className="mt-1 font-display text-xl font-bold tracking-tight text-white">
-          {bot.name}
-        </h3>
-        <p className="mt-2 text-sm leading-relaxed text-slate-300">{bot.shortTagline}</p>
-
-        <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-slate-400">
-          <span className="inline-flex items-center gap-1.5">
-            <Terminal className="h-3.5 w-3.5 text-cyan-400" />
-            {bot.commands.length} commands
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Globe2 className="h-3.5 w-3.5 text-indigo-400" />
-            {bot.languages.slice(0, 2).join(', ')}
-            {bot.languages.length > 2 ? ' +' : ''}
+          <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+            {bot.categoryLabel}
           </span>
         </div>
+
+        <h3 className="font-display text-lg font-bold tracking-tight text-white">{bot.name}</h3>
+        <p className="mt-2 text-sm leading-relaxed text-slate-400">{bot.shortTagline}</p>
       </div>
 
-      <div className="mt-6 border-t border-slate-800/80 pt-4">
+      <div className="mt-5 flex items-center justify-between border-t border-slate-800/70 pt-4">
+        <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+          <Terminal className="h-3.5 w-3.5 text-cyan-400" />
+          {bot.commands.length} commands
+        </span>
+
         <Link
           to={`/bots/${bot.slug}`}
-          className="inline-flex w-full items-center justify-between rounded-xl border border-slate-700/70 bg-obsidian-850/90 px-4 py-2.5 text-sm font-semibold text-slate-100 transition group-hover:border-cyan-400/50 group-hover:bg-obsidian-800 group-hover:text-cyan-200"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-300 transition hover:text-cyan-200"
         >
           <span>{t.marketplace.viewDetails}</span>
-          <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
         </Link>
       </div>
     </article>

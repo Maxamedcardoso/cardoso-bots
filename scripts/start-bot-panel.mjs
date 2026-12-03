@@ -29,7 +29,7 @@ const requiredDistFiles = [
   path.join(repoRoot, 'apps', 'bot', 'dist', 'index.js'),
 ];
 
-const prismaGeneratedMarker = path.join(repoRoot, 'node_modules', '.prisma', 'client', 'index.js');
+const prismaGeneratedMarker = path.join(repoRoot, 'node_modules', '.prisma', 'client', 'schema.prisma');
 const botEntry = path.join(repoRoot, 'apps', 'bot', 'dist', 'index.js');
 
 function log(level, message, context = {}) {

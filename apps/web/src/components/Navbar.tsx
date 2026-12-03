@@ -1,7 +1,19 @@
-import { Cpu, Globe, LayoutDashboard, LogIn, LogOut, Menu, ShieldCheck, User, X } from 'lucide-react';
+import {
+  Cpu,
+  Globe,
+  LayoutDashboard,
+  LogIn,
+  LogOut,
+  Menu,
+  PlusCircle,
+  ShieldCheck,
+  User,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { DISCORD_BOT_INVITE_URL } from '../config/invite';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { Locale } from '../i18n/translations';
 
@@ -20,13 +32,11 @@ export function Navbar() {
   const navItems = [
     { to: '/', label: t.nav.home, end: true },
     { to: '/marketplace', label: t.nav.marketplace },
-    { to: '/about', label: t.nav.about },
-    { to: '/docs', label: t.nav.docs },
     { to: '/contact', label: t.nav.contact },
   ];
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `rounded-lg px-3 py-2 text-sm font-medium transition ${
+    `rounded-lg px-3.5 py-2 text-sm font-medium transition ${
       isActive
         ? 'bg-cyan-400/15 text-cyan-200 ring-1 ring-cyan-400/35'
         : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
@@ -39,20 +49,15 @@ export function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-50 border-b border-slate-800/80 bg-obsidian-950/85 backdrop-blur-xl">
+    <header className="sticky top-0 z-50 border-b border-slate-800/80 bg-obsidian-950/90 backdrop-blur-xl">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
-        <Link to="/" className="flex items-center gap-3 focus:outline-none">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 via-sky-500 to-indigo-600 text-obsidian-950 shadow-glow">
+        <Link to="/" className="flex items-center gap-2.5 focus:outline-none">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 via-sky-500 to-indigo-600 text-obsidian-950 shadow-glow">
             <Cpu className="h-5 w-5" />
           </div>
-          <div className="leading-tight">
-            <span className="block font-display text-lg font-bold tracking-wide text-white">
-              CARDOSO <span className="text-cyan-400">BOTS</span>
-            </span>
-            <span className="hidden text-[11px] text-slate-400 sm:block">
-              Global Discord AI Ecosystem
-            </span>
-          </div>
+          <span className="font-display text-lg font-bold tracking-wide text-white">
+            CARDOSO <span className="text-cyan-400">BOTS</span>
+          </span>
         </Link>
 
         <nav className="hidden items-center gap-1 md:flex" aria-label="Primary navigation">
@@ -63,9 +68,9 @@ export function Navbar() {
           ))}
         </nav>
 
-        <div className="hidden items-center gap-3 md:flex">
+        <div className="hidden items-center gap-2.5 md:flex">
           <div
-            className="flex items-center gap-1 rounded-xl border border-slate-700/70 bg-obsidian-900 p-1"
+            className="flex items-center gap-0.5 rounded-xl border border-slate-800 bg-obsidian-900 p-1"
             role="group"
             aria-label="Language switcher"
           >
@@ -99,35 +104,46 @@ export function Navbar() {
               )}
               <Link
                 to="/dashboard"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-400/15 px-3 py-2 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-400/25"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-500 px-3.5 py-2 text-xs font-bold text-obsidian-950 shadow-glow transition hover:brightness-110"
               >
                 <LayoutDashboard className="h-3.5 w-3.5" />
                 <span>{t.nav.dashboard}</span>
               </Link>
               <Link
                 to="/account"
-                className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-obsidian-900 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-cyan-400/40"
               >
-                <User className="h-3.5 w-3.5" />
-                <span className="max-w-[110px] truncate">{user.displayName}</span>
+                <User className="h-3.5 w-3.5 text-cyan-300" />
+                <span className="max-w-[100px] truncate">{user.displayName}</span>
               </Link>
               <button
                 type="button"
                 onClick={handleSignOut}
                 aria-label={t.nav.signOut}
-                className="inline-flex items-center justify-center rounded-xl border border-slate-700/80 bg-obsidian-900 p-2 text-slate-300 transition hover:border-rose-400/50 hover:text-rose-200"
+                className="inline-flex items-center justify-center rounded-xl border border-slate-800 bg-obsidian-900 p-2 text-slate-400 transition hover:border-rose-400/50 hover:text-rose-200"
               >
                 <LogOut className="h-4 w-4" />
               </button>
             </div>
           ) : (
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-400/10 px-4 py-2 text-sm font-semibold text-cyan-200 transition hover:bg-cyan-400/20"
-            >
-              <LogIn className="h-4 w-4" />
-              <span>{t.nav.signIn}</span>
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/login"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-obsidian-900 px-3.5 py-2 text-sm font-semibold text-slate-200 transition hover:border-cyan-400/50 hover:text-white"
+              >
+                <LogIn className="h-4 w-4" />
+                <span>{t.nav.signIn}</span>
+              </Link>
+              <a
+                href={DISCORD_BOT_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 via-sky-500 to-cyan-400 px-4 py-2 text-sm font-bold text-obsidian-950 shadow-glow transition hover:brightness-110"
+              >
+                <PlusCircle className="h-4 w-4" />
+                <span>{t.nav.addToDiscord}</span>
+              </a>
+            </div>
           )}
         </div>
 
@@ -172,15 +188,27 @@ export function Navbar() {
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="rounded-lg px-3 py-2 text-left text-sm font-medium text-rose-300 hover:bg-slate-800/70"
+                  className="rounded-lg px-3.5 py-2 text-left text-sm font-medium text-rose-300 hover:bg-slate-800/70"
                 >
                   {t.nav.signOut}
                 </button>
               </>
             ) : (
-              <NavLink to="/login" onClick={() => setMobileOpen(false)} className={linkClass}>
-                {t.nav.signIn}
-              </NavLink>
+              <>
+                <NavLink to="/login" onClick={() => setMobileOpen(false)} className={linkClass}>
+                  {t.nav.signIn}
+                </NavLink>
+                <a
+                  href={DISCORD_BOT_INVITE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMobileOpen(false)}
+                  className="mt-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-400 px-4 py-2.5 text-sm font-bold text-obsidian-950"
+                >
+                  <PlusCircle className="h-4 w-4" />
+                  <span>{t.nav.addToDiscord}</span>
+                </a>
+              </>
             )}
           </nav>
 

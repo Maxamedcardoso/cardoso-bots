@@ -9,6 +9,7 @@ export interface Translations {
     about: string;
     docs: string;
     contact: string;
+    addToDiscord: string;
     signIn: string;
     dashboard: string;
     admin: string;
@@ -20,30 +21,34 @@ export interface Translations {
     titleLine1: string;
     titleLine2: string;
     subtitle: string;
+    ctaAddDiscord: string;
+    ctaDashboard: string;
     ctaMarketplace: string;
     ctaDocs: string;
     statBots: string;
     statLanguages: string;
-    statRam: string;
-    statPhase: string;
+    statFree: string;
   };
   sections: {
     ecosystemHeading: string;
     ecosystemSubheading: string;
     viewAllBots: string;
-    pillarsHeading: string;
-    pillarsSubheading: string;
-    voiceHeading: string;
-    voiceSubheading: string;
-    roadmapHeading: string;
-    roadmapSubheading: string;
+    stepsHeading: string;
+    stepsSubheading: string;
+    step1Title: string;
+    step1Desc: string;
+    step2Title: string;
+    step2Desc: string;
+    step3Title: string;
+    step3Desc: string;
+    ctaHeading: string;
+    ctaSubheading: string;
   };
   marketplace: {
     title: string;
     subtitle: string;
     searchPlaceholder: string;
     allCategories: string;
-    allResources: string;
     emptyState: string;
     resetFilters: string;
     viewDetails: string;
@@ -66,66 +71,66 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     brandTagline: 'Intelligence That Brings Communities Together.',
     nav: {
       home: 'Home',
-      marketplace: 'Marketplace',
+      marketplace: 'Plugins',
       about: 'About',
       docs: 'Docs',
       contact: 'Support',
-      signIn: 'Sign In',
+      addToDiscord: 'Add to Discord',
+      signIn: 'Login',
       dashboard: 'Dashboard',
       admin: 'Admin',
-      account: 'Account & Servers',
+      account: 'Account',
       signOut: 'Sign Out',
     },
     hero: {
-      badge: 'v1.0.0 Production Ready · All 8 Phases & 10 Modular Bots Live',
+      badge: 'All-in-One Discord Bot · Somali · English · Arabic',
       titleLine1: 'Intelligence That Brings',
       titleLine2: 'Communities Together.',
       subtitle:
-        'CARDOSO BOTS is a unified, modular Discord bot ecosystem engineered for global communities — combining multilingual AI (Somali, English, Arabic), consent-first Voice AI, moderation, tickets, translation, gaming, automation, and privacy-respecting analytics.',
-      ctaMarketplace: 'Explore 10 Modular Bots',
-      ctaDocs: 'Read Setup Docs',
-      statBots: 'Modular Bot Services',
-      statLanguages: 'Core AI Languages',
-      statRam: 'Local Laptop Target',
-      statPhase: 'Active Build Phase',
+        'Build a better Discord server with AI chat, voice assistant, moderation, welcome messages, tickets, leveling, and analytics — all in one bot.',
+      ctaAddDiscord: 'Add to Discord',
+      ctaDashboard: 'Open Dashboard',
+      ctaMarketplace: 'Explore Plugins',
+      ctaDocs: 'Docs',
+      statBots: 'Powerful Plugins',
+      statLanguages: 'Multilingual AI',
+      statFree: 'Free to Start',
     },
     sections: {
-      ecosystemHeading: 'The CARDOSO Bot Ecosystem',
+      ecosystemHeading: 'Everything your server needs',
       ecosystemSubheading:
-        'Ten independent, configurable bot modules — enable only what your Discord server needs without bloat.',
-      viewAllBots: 'Open Full Marketplace',
-      pillarsHeading: 'Engineered for Real-World Reliability',
-      pillarsSubheading:
-        'Free-first architecture, honest limits, strict tenant isolation, and zero fake UI demos.',
-      voiceHeading: 'Consent-First Voice AI Pipeline',
-      voiceSubheading:
-        'A real, open-source voice loop engineered to run cleanly as an independent worker on an 8GB RAM laptop.',
-      roadmapHeading: 'Transparent 8-Phase Engineering Roadmap',
-      roadmapSubheading:
-        'Built methodically phase by phase — every feature is wired to real backend code and tested before advancing.',
+        'Turn on only the features you want from one simple dashboard.',
+      viewAllBots: 'See all 10 plugins',
+      stepsHeading: 'Up and running in 60 seconds',
+      stepsSubheading: 'No coding required. Manage your entire server in three simple steps.',
+      step1Title: 'Add to Discord',
+      step1Desc: 'Invite CARDOSO BOTS to your server with one click.',
+      step2Title: 'Pick your plugins',
+      step2Desc: 'Enable AI, Welcome, Moderation, Tickets, XP, or Voice AI in your Dashboard.',
+      step3Title: 'Enjoy your community',
+      step3Desc: 'Your server runs smoothly 24/7 in Somali, English, and Arabic.',
+      ctaHeading: 'Ready to level up your Discord server?',
+      ctaSubheading: 'Add CARDOSO BOTS for free and customize your community in seconds.',
     },
     marketplace: {
-      title: 'CARDOSO Bot Marketplace',
-      subtitle:
-        'Discover all 10 modular CARDOSO bots, inspect slash commands, review required Discord permissions, and explore privacy guarantees.',
-      searchPlaceholder: 'Search bots, slash commands, Somali, Whisper, tickets...',
-      allCategories: 'All Categories',
-      allResources: 'All RAM Profiles',
-      emptyState: 'No bots match your current search or filter criteria.',
-      resetFilters: 'Reset Filters',
-      viewDetails: 'Inspect Module',
+      title: 'CARDOSO Plugins',
+      subtitle: 'All 10 built-in modules included in one Discord bot.',
+      searchPlaceholder: 'Search plugins or commands...',
+      allCategories: 'All',
+      emptyState: 'No plugins match your search.',
+      resetFilters: 'Reset',
+      viewDetails: 'View Commands',
     },
     contact: {
-      title: 'Contact & Engineering Support',
-      subtitle:
-        'Send a real support inquiry directly to the CARDOSO BOTS API or review self-hosting and free-first FAQs.',
+      title: 'Support',
+      subtitle: 'Need help with CARDOSO BOTS? Send us a message below.',
       submit: 'Submit Inquiry to API',
       submitting: 'Submitting...',
     },
     footer: {
       description:
-        'A premium, free-first global Discord bot platform uniting multilingual AI, consent-first voice, moderation, and automation in one modular architecture.',
-      rights: 'CARDOSO BOTS Platform · Built Phase-by-Phase with Transparency.',
+        'The all-in-one multilingual Discord bot for AI chat, voice, moderation, welcoming, and community growth.',
+      rights: '© 2026 CARDOSO BOTS. All rights reserved.',
     },
   },
   so: {
@@ -133,66 +138,65 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     brandTagline: 'Garaad Isku Keena Bulshooyinka.',
     nav: {
       home: 'Bogga Hore',
-      marketplace: 'Suuqa Bot-yada',
+      marketplace: 'Bot-yada',
       about: 'Nagu Saabsan',
-      docs: 'Dukumenti',
+      docs: 'Hagaha',
       contact: 'Taageero',
-      signIn: 'Gal / Isdiiwaangeli',
+      addToDiscord: 'Ku Dar Discord',
+      signIn: 'Gal',
       dashboard: 'Dashboard',
-      admin: 'Maamulka (Admin)',
-      account: 'Koontada & Server-rada',
+      admin: 'Admin',
+      account: 'Koontada',
       signOut: 'Ka Bax',
     },
     hero: {
-      badge: 'v1.0.0 Waa Diyaar (Dhammaan 8-da Marxaladood & 10/10 Bots)',
+      badge: '10 Bot oo Hal Meel Ku Jira · Soomaali · English · Carabi',
       titleLine1: 'Garaad Isku Keena',
       titleLine2: 'Bulshooyinka Caalamka.',
       subtitle:
-        'CARDOSO BOTS waa nidaam dhammaystiran oo isku xira 10 bot oo madax-bannaan — oo ay ku jiraan AI ku hadasha Soomaali, Ingiriisi iyo Carabi, Voice AI oggolaansho ku salaysan, ilaalinta server-ka, tigidhada taageerada, tarjumaadda, iyo analytics qarsoodi ilaaliya.',
+        'Maamul oo kor u qaad server-kaaga Discord adigoo isticmaalaya AI Chat, Voice AI, Soo Dhaweyn, Amni, Tickets, XP, iyo Analytics — hal bot keliya.',
+      ctaAddDiscord: 'Ku Dar Discord',
+      ctaDashboard: 'Fur Dashboard',
       ctaMarketplace: 'Eeg 10-ka Bot',
-      ctaDocs: 'Akhri Hagaha Rakibaadda',
-      statBots: 'Adeegyo Bot oo Madax-bannaan',
-      statLanguages: 'Luqadaha Muhiimka ah',
-      statRam: 'Deegaanka Laptop-ka',
-      statPhase: 'Marxaladda Hadda Shaqaynaysa',
+      ctaDocs: 'Hagaha',
+      statBots: 'Bot oo Diyaar ah',
+      statLanguages: 'Luqadaha AI',
+      statFree: 'Bilaash Ku Bilow',
     },
     sections: {
-      ecosystemHeading: 'Nidaamka Bot-yada CARDOSO',
-      ecosystemSubheading:
-        'Toban bot oo si gaar ah loo shidi karo loona habayn karo — dooro keliya wixii server-kaagu u baahan yahay.',
-      viewAllBots: 'Fur Suuqa Bot-yada',
-      pillarsHeading: 'Loo Dhisay Tayada & Amniga Dhabta ah',
-      pillarsSubheading:
-        'Qaab-dhismeed bilaash-ku-bilow ah (Free-First), xuduudo daacad ah, iyo ammaan kala soocaya macaamiisha.',
-      voiceHeading: 'Habka Codka AI ee Oggolaanshaha Leh',
-      voiceSubheading:
-        'Nidaam dhab ah oo codka fahma kana jawaaba isagoo aan si qarsoodi ah wax u duubin, si gaar ahna u shaqayn kara laptop 8GB RAM leh.',
-      roadmapHeading: 'Qorshaha Dhismaha ee 8-da Marxaladood',
-      roadmapSubheading:
-        'Marxalad kasta waxaa la dhisaa iyadoo leh code dhab ah iyo tijaabin buuxda ka hor inta aan loo gudbin marxaladda xigta.',
+      ecosystemHeading: 'Wax Kasta oo Server-kaagu u Baahan Yahay',
+      ecosystemSubheading: 'Ka shid keliya adeegyada aad rabto hal Dashboard oo fudud.',
+      viewAllBots: 'Arag dhammaan 10-ka bot',
+      stepsHeading: 'Ku bilow 60 ilbiriqsi gudahood',
+      stepsSubheading: 'Looma baahna aqoon koodh. Maamul server-kaaga 3 tallaabo oo fudud.',
+      step1Title: 'Ku dar Discord',
+      step1Desc: 'Hal gujin ugu dar CARDOSO BOTS server-kaaga Discord.',
+      step2Title: 'Dooro bot-yada',
+      step2Desc: 'Dashboard-ka ka shid AI, Welcome, Moderation, Tickets, XP, ama Voice AI.',
+      step3Title: 'Ku raaxayso bulshadaada',
+      step3Desc: 'Server-kaagu si habsami leh ayuu 24/7 ugu shaqeynayaa Soomaali, English & Carabi.',
+      ctaHeading: 'Ma diyaar baad u tahay inaad server-kaaga casriyeyso?',
+      ctaSubheading: 'Bilaash ugu dar CARDOSO BOTS server-kaaga hadda.',
     },
     marketplace: {
-      title: 'Suuqa Bot-yada CARDOSO',
-      subtitle:
-        'Baadh dhammaan 10-ka bot, arag amarrada (slash commands), oggolaanshaha Discord ee loo baahan yahay, iyo siyaasadda qarsoodiga.',
-      searchPlaceholder: 'Raadi bot, amar, Soomaali, cod, tigidho...',
-      allCategories: 'Dhammaan Qaybaha',
-      allResources: 'Dhammaan Heerarka RAM',
-      emptyState: 'Ma jiro bot ku habboon raadintaada hadda.',
-      resetFilters: 'Nadiifi Shaandhaynta',
-      viewDetails: 'Eeg Faahfaahinta',
+      title: '10-ka Bot ee CARDOSO',
+      subtitle: 'Dhammaan 10-ka adeeg ee ku dhex jira hal Discord Bot.',
+      searchPlaceholder: 'Raadi bot ama amar...',
+      allCategories: 'Dhammaan',
+      emptyState: 'Ma jiro bot ku habboon raadintaada.',
+      resetFilters: 'Nadiifi',
+      viewDetails: 'Eeg Amarrada',
     },
     contact: {
-      title: 'La Xiriir & Taageerada Farsamo',
-      subtitle:
-        'U dir fariin taageero oo dhab ah API-ga CARDOSO BOTS ama ka akhri su’aalaha inta badan la isweydiiyo.',
-      submit: 'U Dir Fariinta API-ga',
+      title: 'Taageero',
+      subtitle: 'Caawinaad ma u baahan tahay? Fariin noo soo dir hoos.',
+      submit: 'Submit Inquiry to API',
       submitting: 'Waa la dirayaa...',
     },
     footer: {
       description:
-        'Platform caalami ah oo bilaash-ku-bilow ah kaas oo isku keena AI luqado badan ku hadasha, Voice AI, ilaalin, iyo otomaatig hal meel.',
-      rights: 'CARDOSO BOTS Platform · Marxalad-marxalad loo dhisayo si daacad ah.',
+        'Hal Discord bot oo isku keena AI Soomaali/English/Carabi ah, Voice AI, ilaalin, soo dhaweyn, iyo kobcinta bulshada.',
+      rights: '© 2026 CARDOSO BOTS. Xuquuqda oo dhan way xifdisan tahay.',
     },
   },
   ar: {
@@ -200,66 +204,65 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     brandTagline: 'ذكاء يجمع المجتمعات معاً.',
     nav: {
       home: 'الرئيسية',
-      marketplace: 'سوق البوتات',
+      marketplace: 'البوتات',
       about: 'عن المنصة',
-      docs: 'التوثيق',
+      docs: 'الدليل',
       contact: 'الدعم',
-      signIn: 'تسجيل الدخول',
+      addToDiscord: 'أضف إلى ديسكورد',
+      signIn: 'دخول',
       dashboard: 'لوحة التحكم',
       admin: 'الإدارة',
-      account: 'الحساب والخوادم',
+      account: 'الحساب',
       signOut: 'خروج',
     },
     hero: {
-      badge: 'الإصدار 1.0.0 جاهز للإنتاج · جميع المراحل الـ 8 والـ 10 بوتات نشطة',
+      badge: '10 إضافات في بوت واحد · الصومالية · الإنجليزية · العربية',
       titleLine1: 'ذكاء يجمع',
       titleLine2: 'المجتمعات معاً.',
       subtitle:
-        'CARDOSO BOTS هي منظومة متكاملة تضم 10 بوتات مستقلة لخوادم ديسكورد — تجمع بين الذكاء الاصطناعي متعدد اللغات (الصومالية، الإنجليزية، العربية)، والصوت الذكي القائم على الموافقة، والإشراف، والتذاكر، والترجمة، والأتمتة، والتحليلات.',
-      ctaMarketplace: 'استكشف 10 بوتات',
-      ctaDocs: 'اقرأ دليل الإعداد',
-      statBots: 'خدمات بوت معيارية',
-      statLanguages: 'اللغات الأساسية',
-      statRam: 'بيئة التطوير المحلية',
-      statPhase: 'المرحلة النشطة حالياً',
+        'طوّر خادم ديسكورد الخاص بك عبر محادثة الذكاء الاصطناعي، الصوت الذكي، الإشراف، الترحيب، التذاكر، والمستويات — كل ذلك في بوت واحد.',
+      ctaAddDiscord: 'أضف إلى ديسكورد',
+      ctaDashboard: 'افتح لوحة التحكم',
+      ctaMarketplace: 'استعرض البوتات',
+      ctaDocs: 'الدليل',
+      statBots: 'إضافات قوية',
+      statLanguages: 'ذكاء متعدد اللغات',
+      statFree: 'مجاني للبدء',
     },
     sections: {
-      ecosystemHeading: 'منظومة بوتات CARDOSO',
-      ecosystemSubheading:
-        'عشر وحدات بوت مستقلة وقابلة للتخصيص — فعّل فقط ما يحتاجه خادم ديسكورد الخاص بك.',
-      viewAllBots: 'فتح سوق البوتات الكامل',
-      pillarsHeading: 'مصممة للاعتمادية الحقيقية',
-      pillarsSubheading:
-        'معمارية مجانية أولاً، وحدود شفافة، وعزل كامل لبيانات العملاء، دون أي أزرار وهمية.',
-      voiceHeading: 'مسار الصوت الذكي القائم على الموافقة',
-      voiceSubheading:
-        'مسار صوتي حقيقي مفتوح المصدر يعمل كخدمة مستقلة بسلاسة على أجهزة Windows بذاكرة 8GB RAM.',
-      roadmapHeading: 'خارطة التطوير الشفافة من 8 مراحل',
-      roadmapSubheading:
-        'نبني المنصة مرحلة بعد مرحلة مع ربط فعلي بالخادم واختبارات آلية قبل الانتقال للمرحلة التالية.',
+      ecosystemHeading: 'كل ما يحتاجه خادمك في مكان واحد',
+      ecosystemSubheading: 'فعّل فقط الميزات التي تحتاجها من لوحة تحكم واحدة وبسيطة.',
+      viewAllBots: 'عرض جميع البوتات الـ 10',
+      stepsHeading: 'جاهز خلال 60 ثانية',
+      stepsSubheading: 'بدون أي برمجة — أدر مجتمعك في ثلاث خطوات سهلة.',
+      step1Title: 'أضف البوت إلى ديسكورد',
+      step1Desc: 'ادعُ CARDOSO BOTS إلى خادمك بنقرة واحدة.',
+      step2Title: 'اختر إضافاتك',
+      step2Desc: 'فعّل الذكاء الاصطناعي، الترحيب، الإشراف، التذاكر، أو الصوت من لوحة التحكم.',
+      step3Title: 'استمتع بمجتمع نشط',
+      step3Desc: 'يعمل خادمك بسلاسة على مدار الساعة بالصومالية والإنجليزية والعربية.',
+      ctaHeading: 'هل أنت مستعد لتطوير خادم ديسكورد الخاص بك؟',
+      ctaSubheading: 'أضف CARDOSO BOTS مجاناً وابدأ الآن.',
     },
     marketplace: {
-      title: 'سوق بوتات CARDOSO',
-      subtitle:
-        'استعرض جميع البوتات العشرة، أوامر السلاش، الصلاحيات المطلوبة، وضمانات الخصوصية.',
-      searchPlaceholder: 'ابحث عن بوت، أمر، العربية، الصومالية، الصوت...',
-      allCategories: 'كل الفئات',
-      allResources: 'كل مستويات الذاكرة',
-      emptyState: 'لا توجد بوتات مطابقة لبحثك الحالي.',
-      resetFilters: 'إعادة ضبط البحث',
-      viewDetails: 'عرض تفاصيل البوت',
+      title: 'إضافات CARDOSO',
+      subtitle: 'جميع الوحدات العشر مدمجة في بوت ديسكورد واحد.',
+      searchPlaceholder: 'ابحث عن إضافة أو أمر...',
+      allCategories: 'الكل',
+      emptyState: 'لا توجد نتائج مطابقة.',
+      resetFilters: 'إعادة ضبط',
+      viewDetails: 'عرض الأوامر',
     },
     contact: {
-      title: 'التواصل والدعم الفني',
-      subtitle:
-        'أرسل استفساراً فعلياً إلى خادم CARDOSO BOTS API أو تصفح الأسئلة الشائعة حول الاستضافة الذاتية.',
-      submit: 'إرسال إلى الخادم',
+      title: 'الدعم',
+      subtitle: 'هل تحتاج إلى مساعدة؟ أرسل لنا رسالة أدناه.',
+      submit: 'Submit Inquiry to API',
       submitting: 'جاري الإرسال...',
     },
     footer: {
       description:
-        'منصة عالمية معيارية لبوتات ديسكورد تجمع الذكاء الاصطناعي متعدد اللغات والصوت والإشراف والأتمتة بأسلوب مجاني أولاً.',
-      rights: 'منصة CARDOSO BOTS · تطوير مرحلي شفاف وآمن.',
+        'بوت ديسكورد شامل يجمع الذكاء الاصطناعي متعدد اللغات والصوت والإشراف والترحيب ونمو المجتمعات.',
+      rights: '© 2026 CARDOSO BOTS. جميع الحقوق محفوظة.',
     },
   },
 };
