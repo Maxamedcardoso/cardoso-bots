@@ -6,6 +6,7 @@ import {
   ExternalLink,
   LayoutDashboard,
   Lock,
+  Music,
   Save,
   Server,
   ShieldAlert,
@@ -27,6 +28,7 @@ import type {
 } from '@cardoso/shared';
 import { useAuth } from '../auth/AuthContext';
 import { AiEnginePlayground } from '../components/AiEnginePlayground';
+import { MusicQuranStudio } from '../components/MusicQuranStudio';
 import { ServerBotConfigPanel } from '../components/ServerBotConfigPanel';
 import { VoiceStatusCard } from '../components/VoiceStatusCard';
 import {
@@ -39,7 +41,7 @@ import {
   saveGuildAiSettings,
 } from '../lib/api';
 
-type DashboardTab = 'analytics' | 'bots' | 'ai' | 'moderation' | 'community';
+type DashboardTab = 'analytics' | 'media' | 'bots' | 'ai' | 'moderation' | 'community';
 
 export function DashboardPage() {
   const navigate = useNavigate();
@@ -61,6 +63,26 @@ export function DashboardPage() {
   const [aiRetentionDays, setAiRetentionDays] = useState(7);
   const [aiOllamaFallback, setAiOllamaFallback] = useState(true);
   const [savingAi, setSavingAi] = useState(false);
+
+  // Music & Qur'an Studio state synced from server config
+  const [mediaMusicCfg, setMediaMusicCfg] = useState<{
+    enabled: boolean;
+    defaultVolume: number;
+    defaultLoopMode: 'off' | 'track' | 'queue';
+    defaultRadioStation: 'lofi' | 'chill' | 'pop' | 'jazz' | 'quran' | 'somali';
+  }>({
+    enabled: false,
+    defaultVolume: 85,
+    defaultLoopMode: 'off',
+    defaultRadioStation: 'lofi',
+  });
+  const [mediaQuranCfg, setMediaQuranCfg] = useState({
+    enabled: false,
+    defaultReciter: 'alafasy',
+    defaultRadioStation: 'abdulbasit',
+    defaultVolume: 85,
+    autoNextSurah: true,
+  });
 
   const [confirmPurge, setConfirmPurge] = useState(false);
   const [purging, setPurging] = useState(false);
@@ -120,6 +142,38 @@ export function DashboardPage() {
           );
           setAiRetentionDays(Number(aiMod.config.memoryRetentionDays ?? 7));
           setAiOllamaFallback(aiMod.config.fallbackToOllama !== false);
+        }
+
+        const musicMod = botConfigs.modules.find((m) => m.bot.id === 'cardoso-music');
+        if (musicMod) {
+          const lm = musicMod.config.defaultLoopMode;
+          const rs = musicMod.config.defaultRadioStation;
+          setMediaMusicCfg({
+            enabled: musicMod.enabled,
+            defaultVolume: Number(musicMod.config.defaultVolume ?? 85),
+            defaultLoopMode: lm === 'track' || lm === 'queue' ? lm : 'off',
+            defaultRadioStation:
+              rs === 'chill' || rs === 'pop' || rs === 'jazz' || rs === 'quran' || rs === 'somali'
+                ? rs
+                : 'lofi',
+          });
+        }
+
+        const quranMod = botConfigs.modules.find((m) => m.bot.id === 'cardoso-quran');
+        if (quranMod) {
+          setMediaQuranCfg({
+            enabled: quranMod.enabled,
+            defaultReciter:
+              typeof quranMod.config.defaultReciter === 'string'
+                ? quranMod.config.defaultReciter
+                : 'alafasy',
+            defaultRadioStation:
+              typeof quranMod.config.defaultRadioStation === 'string'
+                ? quranMod.config.defaultRadioStation
+                : 'abdulbasit',
+            defaultVolume: Number(quranMod.config.defaultVolume ?? 85),
+            autoNextSurah: quranMod.config.autoNextSurah !== false,
+          });
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to load server metrics.');
@@ -309,7 +363,7 @@ export function DashboardPage() {
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate font-display text-sm font-bold">{srv.name}</span>
                         <span className="rounded-full bg-obsidian-900 px-2 py-0.5 font-mono text-[10px] text-cyan-300">
-                          {srv.enabledBotsCount}/10
+                          {srv.enabledBotsCount}/11
                         </span>
                       </div>
                       <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
@@ -370,7 +424,8 @@ export function DashboardPage() {
                     {(
                       [
                         { id: 'analytics', label: 'Analytics & Usage', icon: BarChart3 },
-                        { id: 'bots', label: '10 Bot Modules', icon: Bot },
+                        { id: 'media', label: 'Music & Qur’an Studio', icon: Music },
+                        { id: 'bots', label: '11 Bot Modules', icon: Bot },
                         { id: 'ai', label: 'AI Settings', icon: Sparkles },
                         { id: 'moderation', label: 'Moderation & Tickets', icon: ShieldAlert },
                         { id: 'community', label: 'XP, Workflows & Voice', icon: Trophy },
@@ -822,6 +877,17 @@ export function DashboardPage() {
 
                     <VoiceStatusCard />
                   </div>
+                )}
+
+                {/* TAB: MODERN MUSIC & QUR'AN STUDIO */}
+                {activeTab === 'media' && (
+                  <MusicQuranStudio
+                    guildId={selectedServer.guildId}
+                    guildName={selectedServer.name}
+                    initialMusic={mediaMusicCfg}
+                    initialQuran={mediaQuranCfg}
+                    onSaved={() => void loadOverview()}
+                  />
                 )}
               </>
             )}

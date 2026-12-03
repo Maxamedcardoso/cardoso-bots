@@ -109,8 +109,8 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
-  it('registers all 10 CARDOSO modules and exports slash commands for core + Phase 4 & Phase 5 bots', () => {
-    expect(registry.listModules()).toHaveLength(10);
+  it('registers all 11 CARDOSO modules and exports slash commands for core + modular bots', () => {
+    expect(registry.listModules()).toHaveLength(11);
     const names = registry.toDiscordCommandsJson().map((c) => c.name);
     expect(names).toEqual(
       expect.arrayContaining([

@@ -20,6 +20,8 @@ function sourceLabel(source?: string): string {
       return 'Live Radio';
     case 'archive':
       return 'Internet Archive';
+    case 'quran':
+      return 'Holy Qur’an Recitation';
     default:
       return 'Direct HTTPS Audio';
   }

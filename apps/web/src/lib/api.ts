@@ -641,3 +641,85 @@ export async function fetchAdminLogs(
   }
   return body as AdminLogsResponse;
 }
+
+export interface DashboardMediaCatalog {
+  reciters: Array<{ key: string; name: string; arabicName: string; basePath: string }>;
+  quranRadios: Array<{ key: string; title: string; reciter: string; url: string }>;
+  musicRadios: Array<{
+    key: string;
+    title: string;
+    artist: string;
+    url: string;
+    source: string;
+    isLiveStream?: boolean;
+  }>;
+  surahs: Array<{ number: number; name: string; arabicName: string; ayahs: number }>;
+}
+
+export interface DashboardMusicSearchItem {
+  title: string;
+  artist: string;
+  url: string;
+  source: string;
+  durationSeconds?: number;
+  isLiveStream?: boolean;
+}
+
+export async function fetchDashboardMediaCatalog(): Promise<DashboardMediaCatalog> {
+  const response = await fetch('/api/dashboard/music/catalog', { credentials: 'include' });
+  const body = (await response.json().catch(() => ({}))) as Partial<DashboardMediaCatalog> & {
+    error?: string;
+  };
+  if (!response.ok || !Array.isArray(body.reciters)) {
+    throw new Error(body.error ?? 'Unable to load Music & Qur’an catalog.');
+  }
+  return body as DashboardMediaCatalog;
+}
+
+export async function searchDashboardMusic(query: string): Promise<DashboardMusicSearchItem[]> {
+  const response = await fetch(
+    `/api/dashboard/music/search?q=${encodeURIComponent(query)}`,
+    { credentials: 'include' }
+  );
+  const body = (await response.json().catch(() => ({}))) as {
+    results?: DashboardMusicSearchItem[];
+    error?: string;
+  };
+  if (!response.ok || !Array.isArray(body.results)) {
+    throw new Error(body.error ?? 'Unable to search music right now.');
+  }
+  return body.results;
+}
+
+export async function saveGuildMediaSettings(
+  guildId: string,
+  payload: {
+    music: {
+      enabled: boolean;
+      defaultVolume: number;
+      defaultLoopMode: 'off' | 'track' | 'queue';
+      defaultRadioStation: 'lofi' | 'chill' | 'pop' | 'jazz' | 'quran' | 'somali';
+    };
+    quran: {
+      enabled: boolean;
+      defaultReciter: string;
+      defaultRadioStation: string;
+      defaultVolume: number;
+      autoNextSurah: boolean;
+    };
+  }
+): Promise<void> {
+  const response = await fetch(
+    `/api/dashboard/servers/${encodeURIComponent(guildId)}/media-settings`,
+    {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+  const body = (await response.json().catch(() => ({}))) as { error?: string };
+  if (!response.ok) {
+    throw new Error(body.error ?? 'Unable to save Music & Qur’an settings.');
+  }
+}

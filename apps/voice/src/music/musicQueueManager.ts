@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-export type MusicSourceKind = 'audius' | 'radio' | 'archive' | 'direct';
+export type MusicSourceKind = 'audius' | 'radio' | 'archive' | 'quran' | 'direct';
 export type MusicLoopMode = 'off' | 'track' | 'queue';
 
 export interface MusicTrack {
@@ -42,6 +42,7 @@ const AUTHORIZED_PUBLIC_HOSTS = new Set([
   'ice2.somafm.com',
   'ice4.somafm.com',
   'radio.mp3islam.com',
+  'download.quranicaudio.com',
   'das-sa39.cdnstream1.com',
   'serverkw.quran-uni.com',
 ]);

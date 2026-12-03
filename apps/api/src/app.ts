@@ -102,6 +102,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
           imgSrc: ["'self'", 'data:', 'https://cdn.discordapp.com'],
+          mediaSrc: ["'self'", 'https:'],
           connectSrc: ["'self'"],
         },
       },

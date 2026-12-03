@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { CARDOSO_BOTS, DEVELOPMENT_PHASES, FREE_FIRST_MATRIX, getBotBySlug } from './index.js';
 
 describe('@cardoso/shared catalog integrity', () => {
-  it('defines all 10 required CARDOSO bots with unique slugs and ids', () => {
-    expect(CARDOSO_BOTS).toHaveLength(10);
+  it('defines all 11 required CARDOSO bots with unique slugs and ids', () => {
+    expect(CARDOSO_BOTS).toHaveLength(11);
 
     const ids = new Set(CARDOSO_BOTS.map((b) => b.id));
     const slugs = new Set(CARDOSO_BOTS.map((b) => b.slug));
-    expect(ids.size).toBe(10);
-    expect(slugs.size).toBe(10);
+    expect(ids.size).toBe(11);
+    expect(slugs.size).toBe(11);
 
     const expectedNames = [
       'CARDOSO AI',
@@ -21,6 +21,7 @@ describe('@cardoso/shared catalog integrity', () => {
       'CARDOSO MUSIC',
       'CARDOSO AUTOMATION',
       'CARDOSO ANALYTICS',
+      'CARDOSO QURAN',
     ];
     expect(CARDOSO_BOTS.map((b) => b.name)).toEqual(expectedNames);
   });

@@ -118,7 +118,7 @@ describe('CARDOSO BOTS Phase 7 Admin Dashboard & Strict RBAC API', () => {
     expect(overview.body.totals.serversCount).toBe(1);
     expect(overview.body.totals.enabledBotsTotal).toBe(1);
     expect(overview.body.totals.supportInquiriesCount).toBe(1);
-    expect(overview.body.botAdoption).toHaveLength(10);
+    expect(overview.body.botAdoption).toHaveLength(11);
 
     // 5. Admin Users lists users without ever exposing passwordHash
     const usersRes = await adminAgent.get('/api/admin/users');

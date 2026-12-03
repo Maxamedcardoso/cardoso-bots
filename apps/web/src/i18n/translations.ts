@@ -100,7 +100,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       ecosystemHeading: 'Everything your server needs',
       ecosystemSubheading:
         'Turn on only the features you want from one simple dashboard.',
-      viewAllBots: 'See all 10 plugins',
+      viewAllBots: 'See all 11 plugins',
       stepsHeading: 'Up and running in 60 seconds',
       stepsSubheading: 'No coding required. Manage your entire server in three simple steps.',
       step1Title: 'Add to Discord',
@@ -114,7 +114,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     },
     marketplace: {
       title: 'CARDOSO Plugins',
-      subtitle: 'All 10 built-in modules included in one Discord bot.',
+      subtitle: 'All 11 built-in modules included in one Discord bot.',
       searchPlaceholder: 'Search plugins or commands...',
       allCategories: 'All',
       emptyState: 'No plugins match your search.',
@@ -150,14 +150,14 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       signOut: 'Ka Bax',
     },
     hero: {
-      badge: '10 Bot oo Hal Meel Ku Jira · Soomaali · English · Carabi',
+      badge: '11 Bot oo Hal Meel Ku Jira · Soomaali · English · Carabi',
       titleLine1: 'Garaad Isku Keena',
       titleLine2: 'Bulshooyinka Caalamka.',
       subtitle:
         'Maamul oo kor u qaad server-kaaga Discord adigoo isticmaalaya AI Chat, Voice AI, Soo Dhaweyn, Amni, Tickets, XP, iyo Analytics — hal bot keliya.',
       ctaAddDiscord: 'Ku Dar Discord',
       ctaDashboard: 'Fur Dashboard',
-      ctaMarketplace: 'Eeg 10-ka Bot',
+      ctaMarketplace: 'Eeg 11-ka Bot',
       ctaDocs: 'Hagaha',
       statBots: 'Bot oo Diyaar ah',
       statLanguages: 'Luqadaha AI',
@@ -166,7 +166,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     sections: {
       ecosystemHeading: 'Wax Kasta oo Server-kaagu u Baahan Yahay',
       ecosystemSubheading: 'Ka shid keliya adeegyada aad rabto hal Dashboard oo fudud.',
-      viewAllBots: 'Arag dhammaan 10-ka bot',
+      viewAllBots: 'Arag dhammaan 11-ka bot',
       stepsHeading: 'Ku bilow 60 ilbiriqsi gudahood',
       stepsSubheading: 'Looma baahna aqoon koodh. Maamul server-kaaga 3 tallaabo oo fudud.',
       step1Title: 'Ku dar Discord',
@@ -179,8 +179,8 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       ctaSubheading: 'Bilaash ugu dar CARDOSO BOTS server-kaaga hadda.',
     },
     marketplace: {
-      title: '10-ka Bot ee CARDOSO',
-      subtitle: 'Dhammaan 10-ka adeeg ee ku dhex jira hal Discord Bot.',
+      title: '11-ka Bot ee CARDOSO',
+      subtitle: 'Dhammaan 11-ka adeeg ee ku dhex jira hal Discord Bot.',
       searchPlaceholder: 'Raadi bot ama amar...',
       allCategories: 'Dhammaan',
       emptyState: 'Ma jiro bot ku habboon raadintaada.',
@@ -216,7 +216,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       signOut: 'خروج',
     },
     hero: {
-      badge: '10 إضافات في بوت واحد · الصومالية · الإنجليزية · العربية',
+      badge: '11 إضافة في بوت واحد · الصومالية · الإنجليزية · العربية',
       titleLine1: 'ذكاء يجمع',
       titleLine2: 'المجتمعات معاً.',
       subtitle:
@@ -232,7 +232,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
     sections: {
       ecosystemHeading: 'كل ما يحتاجه خادمك في مكان واحد',
       ecosystemSubheading: 'فعّل فقط الميزات التي تحتاجها من لوحة تحكم واحدة وبسيطة.',
-      viewAllBots: 'عرض جميع البوتات الـ 10',
+      viewAllBots: 'عرض جميع البوتات الـ 11',
       stepsHeading: 'جاهز خلال 60 ثانية',
       stepsSubheading: 'بدون أي برمجة — أدر مجتمعك في ثلاث خطوات سهلة.',
       step1Title: 'أضف البوت إلى ديسكورد',

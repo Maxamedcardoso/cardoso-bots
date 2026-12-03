@@ -14,6 +14,7 @@ export type BotIconName =
   | 'Languages'
   | 'Trophy'
   | 'Music'
+  | 'BookOpen'
   | 'Workflow'
   | 'BarChart3';
 

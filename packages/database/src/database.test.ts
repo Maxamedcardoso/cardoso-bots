@@ -89,7 +89,7 @@ describe('@cardoso/database Phase 3 core primitives', () => {
     const store = new FileBotConfigStore(tempDir);
 
     const initial = await store.listGuildModules('guild-A');
-    expect(initial).toHaveLength(10);
+    expect(initial).toHaveLength(11);
     expect(initial.every((m) => m.enabled === false)).toBe(true);
 
     const updated = await store.upsertGuildModule({

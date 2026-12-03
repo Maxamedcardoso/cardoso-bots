@@ -34,10 +34,10 @@ describe('CARDOSO BOTS Phase 1 API', () => {
     expect(response.headers['content-security-policy']).toContain("default-src 'self'");
   });
 
-  it('GET /api/bots returns all 10 bots and supports category & search filters', async () => {
+  it('GET /api/bots returns all 11 bots and supports category & search filters', async () => {
     const allRes = await request(app).get('/api/bots');
     expect(allRes.status).toBe(200);
-    expect(allRes.body.total).toBe(10);
+    expect(allRes.body.total).toBe(11);
 
     const voiceRes = await request(app).get('/api/bots?search=whisper');
     expect(voiceRes.status).toBe(200);

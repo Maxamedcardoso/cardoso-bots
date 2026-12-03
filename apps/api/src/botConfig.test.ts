@@ -34,7 +34,7 @@ describe('CARDOSO BOTS Phase 3 Central Bot Config & Engine API', () => {
     const res = await request(app).get('/api/platform/engine');
     expect(res.status).toBe(200);
     expect(res.body.phase).toBe(8);
-    expect(res.body.registeredModulesCount).toBe(10);
+    expect(res.body.registeredModulesCount).toBe(11);
     expect(res.body.storageEngine).toBe('local-file-fallback');
     expect(res.body.jobs.length).toBeGreaterThanOrEqual(2);
   });
@@ -70,7 +70,7 @@ describe('CARDOSO BOTS Phase 3 Central Bot Config & Engine API', () => {
     // 1. Fetch all 10 bot modules for the verified guild
     const listRes = await ownerAgent.get('/api/servers/guild-somali-900/bots');
     expect(listRes.status).toBe(200);
-    expect(listRes.body.modules).toHaveLength(10);
+    expect(listRes.body.modules).toHaveLength(11);
     expect(listRes.body.inviteUrl).toContain('guild_id=guild-somali-900');
     expect(listRes.body.inviteUrl).toContain('client_id=1577372228650012722');
 

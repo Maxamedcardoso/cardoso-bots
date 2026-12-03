@@ -2,12 +2,16 @@ import { CentralAiEngine, type AiProviderAdapter } from '@cardoso/ai';
 import { createLogger } from '@cardoso/database';
 import { describe, expect, it } from 'vitest';
 import {
+  buildSurahAudioUrl,
   computePcm16Rms,
   expandSpokenText,
+  findQuranSurah,
   formatDuration,
   isNoiseOrHallucinationTranscript,
   MusicQueueManager,
   pcm48kStereoToWav16kMono,
+  QURAN_RECITERS,
+  QURAN_SURAHS,
   RADIO_PRESETS,
   resolveMusicInput,
   validateAuthorizedAudioSource,
@@ -272,5 +276,17 @@ describe('@cardoso/voice Phase 5 Voice AI Pipeline & Copyright-Compliant Music',
     expect(rot1.state.queue[0]?.title).toBe('Lofi Sky');
 
     expect(music.cycleLoopMode('g-v2').loopMode).toBe('off');
+  });
+
+  it('supports CARDOSO QURAN 114 Surahs, 8 famous Sheikhs, and authorized Cloudflare audio URLs', () => {
+    expect(QURAN_SURAHS).toHaveLength(114);
+    expect(Object.keys(QURAN_RECITERS)).toHaveLength(8);
+    expect(findQuranSurah('36')?.name).toBe('Ya-Sin');
+    expect(findQuranSurah('yasin')?.number).toBe(36);
+    expect(findQuranSurah('Al-Baqarah')?.number).toBe(2);
+    expect(findQuranSurah('kahf')?.number).toBe(18);
+    const url = buildSurahAudioUrl('alafasy', 36);
+    expect(url).toBe('https://download.quranicaudio.com/quran/mishaari_raashid_al_3afaasee/036.mp3');
+    expect(validateAuthorizedAudioSource(url).allowed).toBe(true);
   });
 });

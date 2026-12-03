@@ -10,6 +10,13 @@ import type {
   GuildAnalyticsResponse,
   ModerationLogEntry,
 } from '@cardoso/shared';
+import {
+  QURAN_LIVE_RADIOS,
+  QURAN_RECITERS,
+  QURAN_SURAHS,
+  RADIO_PRESETS,
+  searchAuthorizedMusic,
+} from '@cardoso/voice';
 import { z } from 'zod';
 import {
   createRequireGuildAccessMiddleware,
@@ -24,6 +31,31 @@ const aiSettingsSchema = z.object({
   personality: z.enum(['helpful-global', 'formal', 'community', 'coder']),
   memoryRetentionDays: z.number().int().min(1).max(90),
   fallbackToOllama: z.boolean(),
+});
+
+const mediaSettingsSchema = z.object({
+  music: z.object({
+    enabled: z.boolean(),
+    defaultVolume: z.number().int().min(10).max(150),
+    defaultLoopMode: z.enum(['off', 'track', 'queue']),
+    defaultRadioStation: z.enum(['lofi', 'chill', 'pop', 'jazz', 'quran', 'somali']),
+  }),
+  quran: z.object({
+    enabled: z.boolean(),
+    defaultReciter: z.enum([
+      'alafasy',
+      'abdulbasit',
+      'sudais',
+      'maher',
+      'ghamdi',
+      'dosari',
+      'minshawi',
+      'husary',
+    ]),
+    defaultRadioStation: z.enum(['abdulbasit', 'sudais', 'maher', 'minshawi', 'somali']),
+    defaultVolume: z.number().int().min(10).max(150),
+    autoNextSurah: z.boolean(),
+  }),
 });
 
 const moderationActionFilterSchema = z.enum([
@@ -303,6 +335,87 @@ export function createDashboardRouter({
           guildId: guild.guildId,
           deletedCount,
           message: `Deleted ${deletedCount} moderation log record(s) for ${guild.name}.`,
+        });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  // 6. Modern Music & Qur'an Studio Catalog (114 Surahs, 8 Sheikhs, 24/7 Radios)
+  router.get('/music/catalog', requireAuth, (_req, res) => {
+    res.json({
+      reciters: Object.values(QURAN_RECITERS),
+      quranRadios: Object.values(QURAN_LIVE_RADIOS),
+      musicRadios: Object.entries(RADIO_PRESETS).map(([key, info]) => ({ key, ...info })),
+      surahs: QURAN_SURAHS,
+    });
+  });
+
+  // 7. Live Legal Multi-Source Music Search (Audius + Radio Browser + Archive)
+  router.get('/music/search', requireAuth, async (req, res, next) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (q.length < 2 || q.length > 100) {
+      res.status(400).json({ error: 'Search query must be between 2 and 100 characters.' });
+      return;
+    }
+    try {
+      const results = await searchAuthorizedMusic(q, 6);
+      res.json({ query: q, results });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // 8. Save per-server CARDOSO MUSIC + CARDOSO QURAN Studio Settings (Tenant-Isolated)
+  router.put(
+    '/servers/:guildId/media-settings',
+    requireAuth,
+    requireGuildAccess,
+    async (req: AuthenticatedRequest, res, next) => {
+      const parsed = mediaSettingsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid Music or Qur’an settings.',
+          details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+
+      try {
+        const guild = req.authorizedGuild!;
+        const [musicMod, quranMod] = await Promise.all([
+          botConfigStore.upsertGuildModule({
+            guildId: guild.guildId,
+            guildName: guild.name,
+            botId: 'cardoso-music',
+            enabled: parsed.data.music.enabled,
+            config: {
+              defaultVolume: parsed.data.music.defaultVolume,
+              defaultLoopMode: parsed.data.music.defaultLoopMode,
+              defaultRadioStation: parsed.data.music.defaultRadioStation,
+            },
+            updatedByUserId: req.authUser!.id,
+          }),
+          botConfigStore.upsertGuildModule({
+            guildId: guild.guildId,
+            guildName: guild.name,
+            botId: 'cardoso-quran',
+            enabled: parsed.data.quran.enabled,
+            config: {
+              defaultReciter: parsed.data.quran.defaultReciter,
+              defaultRadioStation: parsed.data.quran.defaultRadioStation,
+              defaultVolume: parsed.data.quran.defaultVolume,
+              autoNextSurah: parsed.data.quran.autoNextSurah,
+            },
+            updatedByUserId: req.authUser!.id,
+          }),
+        ]);
+
+        res.json({
+          guildId: guild.guildId,
+          music: musicMod,
+          quran: quranMod,
         });
       } catch (error) {
         next(error);

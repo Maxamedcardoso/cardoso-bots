@@ -6,14 +6,15 @@ import { createAutomationModulePlugin } from './automationModule.js';
 import { createGamingModulePlugin } from './gamingModule.js';
 import { createModeratorModulePlugin } from './moderatorModule.js';
 import { createMusicModulePlugin } from './musicModule.js';
+import { createQuranModulePlugin } from './quranModule.js';
 import { createTicketsModulePlugin } from './ticketsModule.js';
 import { createTranslatorModulePlugin } from './translatorModule.js';
 import { createVoiceModulePlugin } from './voiceModule.js';
 import { createWelcomeModulePlugin } from './welcomeModule.js';
 
 /**
- * Registers all 10 / 10 active modular CARDOSO bots inside the Central Bot Engine:
- * AI, Voice AI, Moderator, Tickets, Welcome, Translator, Gaming, Music, Automation, and Analytics.
+ * Registers all 11 / 11 active modular CARDOSO bots inside the Central Bot Engine:
+ * AI, Voice AI, Moderator, Tickets, Welcome, Translator, Gaming, Music, Automation, Analytics, and Quran.
  */
 export function createCatalogModulePlugins(): BotModulePlugin[] {
   const activeMap = new Map<string, BotModulePlugin>([
@@ -27,6 +28,7 @@ export function createCatalogModulePlugins(): BotModulePlugin[] {
     ['cardoso-music', createMusicModulePlugin()],
     ['cardoso-automation', createAutomationModulePlugin()],
     ['cardoso-analytics', createAnalyticsModulePlugin()],
+    ['cardoso-quran', createQuranModulePlugin()],
   ]);
 
   return CARDOSO_BOTS.map((definition) => {

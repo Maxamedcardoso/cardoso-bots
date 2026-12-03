@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  BookOpen,
   Languages,
   Mic,
   Music,
@@ -22,6 +23,7 @@ const ICON_MAP: Record<BotIconName, React.ComponentType<LucideProps>> = {
   Languages,
   Trophy,
   Music,
+  BookOpen,
   Workflow,
   BarChart3,
 };

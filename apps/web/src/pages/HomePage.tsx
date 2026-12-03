@@ -61,7 +61,7 @@ export function HomePage() {
           {/* Crisp 3-Stat Strip */}
           <div className="mx-auto mt-14 grid max-w-3xl grid-cols-3 gap-4">
             {[
-              { value: '10', label: t.hero.statBots, accent: 'text-cyan-300' },
+              { value: '11', label: t.hero.statBots, accent: 'text-cyan-300' },
               { value: 'SO · EN · AR', label: t.hero.statLanguages, accent: 'text-sky-300' },
               { value: 'Free', label: t.hero.statFree, accent: 'text-emerald-300' },
             ].map((stat) => (
