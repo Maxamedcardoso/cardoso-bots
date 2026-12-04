@@ -1,16 +1,22 @@
 import {
   Activity,
   AlertCircle,
+  Ban,
   Bot,
   CheckCircle2,
   Cpu,
   KeyRound,
   Lock,
+  LogOut,
   Mail,
+  PlayCircle,
+  Power,
   RefreshCw,
+  Search,
   Server,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
@@ -22,20 +28,27 @@ import type {
   AdminServerSummary,
   AdminSystemDiagnosticsResponse,
   AdminUserSummary,
+  ServerBotModuleState,
   UserRole,
 } from '@cardoso/shared';
 import { useAuth } from '../auth/AuthContext';
 import {
+  bulkUpdateAdminServerBots,
   fetchAdminLogs,
   fetchAdminOverview,
+  fetchAdminServerBots,
   fetchAdminServers,
   fetchAdminSystem,
   fetchAdminUsers,
+  leaveAdminServer,
   revokeAdminUserSessions,
+  updateAdminServerBot,
+  updateAdminServerStatus,
   updateAdminUserRole,
 } from '../lib/api';
 
 type AdminTab = 'overview' | 'users' | 'servers' | 'system' | 'logs';
+type ServerFilter = 'all' | 'active' | 'suspended';
 
 export function AdminPage() {
   const navigate = useNavigate();
@@ -51,6 +64,15 @@ export function AdminPage() {
 
   const [loading, setLoading] = useState(true);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [busyGuildId, setBusyGuildId] = useState<string | null>(null);
+  const [serverSearch, setServerSearch] = useState('');
+  const [serverFilter, setServerFilter] = useState<ServerFilter>('all');
+  const [expandedGuildId, setExpandedGuildId] = useState<string | null>(null);
+  const [guildModulesMap, setGuildModulesMap] = useState<Record<string, ServerBotModuleState[]>>({});
+  const [loadingGuildModulesId, setLoadingGuildModulesId] = useState<string | null>(null);
+  const [suspendPromptGuildId, setSuspendPromptGuildId] = useState<string | null>(null);
+  const [suspendReasonInput, setSuspendReasonInput] = useState('');
+  const [confirmLeaveGuildId, setConfirmLeaveGuildId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -120,6 +142,102 @@ export function AdminPage() {
     }
   };
 
+  const handleToggleExpandServerBots = async (guildId: string) => {
+    if (expandedGuildId === guildId) {
+      setExpandedGuildId(null);
+      return;
+    }
+    setExpandedGuildId(guildId);
+    setLoadingGuildModulesId(guildId);
+    setError(null);
+    try {
+      const data = await fetchAdminServerBots(guildId);
+      setGuildModulesMap((prev) => ({ ...prev, [guildId]: data.modules }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load server bot modules.');
+    } finally {
+      setLoadingGuildModulesId(null);
+    }
+  };
+
+  const handleUpdateServerSuspension = async (
+    guildId: string,
+    suspended: boolean,
+    reason?: string
+  ) => {
+    setBusyGuildId(guildId);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await updateAdminServerStatus(guildId, {
+        suspended,
+        ...(reason?.trim() ? { reason: reason.trim() } : {}),
+      });
+      setSuspendPromptGuildId(null);
+      setSuspendReasonInput('');
+      setFeedback(res.message);
+      await loadAllAdminData(severityFilter);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update server status.');
+    } finally {
+      setBusyGuildId(null);
+    }
+  };
+
+  const handleToggleServerBot = async (guildId: string, botId: string, nextEnabled: boolean) => {
+    setBusyGuildId(guildId);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await updateAdminServerBot(guildId, botId, nextEnabled);
+      setGuildModulesMap((prev) => {
+        const list = prev[guildId] ?? [];
+        return {
+          ...prev,
+          [guildId]: list.map((m) => (m.bot.id === botId ? res.module : m)),
+        };
+      });
+      setFeedback(res.message);
+      await loadAllAdminData(severityFilter);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to toggle bot module.');
+    } finally {
+      setBusyGuildId(null);
+    }
+  };
+
+  const handleBulkServerBots = async (guildId: string, enabled: boolean) => {
+    setBusyGuildId(guildId);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await bulkUpdateAdminServerBots(guildId, enabled);
+      setGuildModulesMap((prev) => ({ ...prev, [guildId]: res.modules }));
+      setFeedback(res.message);
+      await loadAllAdminData(severityFilter);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to bulk update server bots.');
+    } finally {
+      setBusyGuildId(null);
+    }
+  };
+
+  const handleLeaveServer = async (guildId: string) => {
+    setBusyGuildId(guildId);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await leaveAdminServer(guildId);
+      setConfirmLeaveGuildId(null);
+      setFeedback(res.message);
+      await loadAllAdminData(severityFilter);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to leave Discord server.');
+    } finally {
+      setBusyGuildId(null);
+    }
+  };
+
   if (authLoading || (user?.role === 'ADMIN' && loading && !overview)) {
     return (
       <div className="mx-auto max-w-7xl px-4 py-20 text-center text-slate-400">
@@ -165,6 +283,25 @@ export function AdminPage() {
     1,
     ...(overview?.botAdoption.map((b) => b.enabledServersCount) ?? [1])
   );
+
+  const normalizedServerSearch = serverSearch.trim().toLowerCase();
+  const filteredServers = servers.filter((srv) => {
+    if (serverFilter === 'active' && (!srv.botPresent || srv.suspended)) return false;
+    if (serverFilter === 'suspended' && !srv.suspended) return false;
+    if (normalizedServerSearch) {
+      const hay = [
+        srv.name,
+        srv.guildId,
+        srv.ownerUsername ?? '',
+        srv.ownerDiscordId ?? '',
+        srv.suspendedReason ?? '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(normalizedServerSearch);
+    }
+    return true;
+  });
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
@@ -283,7 +420,7 @@ export function AdminPage() {
             <div className="flex items-center gap-2 text-cyan-300">
               <Bot className="h-5 w-5" />
               <h2 className="font-display text-xl font-bold text-white">
-                10-Bot Ecosystem Adoption Across Connected Servers
+                11-Bot Ecosystem Adoption Across Connected Servers
               </h2>
             </div>
             <div className="mt-5 space-y-3">
@@ -340,6 +477,18 @@ export function AdminPage() {
                 <span className="text-slate-400">Bot Present Servers</span>
                 <span className="font-mono font-bold text-emerald-300">
                   {overview.totals.botPresentServersCount} / {overview.totals.serversCount}
+                </span>
+              </div>
+              <div className="flex justify-between rounded-xl border border-slate-800 bg-obsidian-950/80 px-3.5 py-2.5">
+                <span className="text-slate-400">Suspended Servers</span>
+                <span
+                  className={`font-mono font-bold ${
+                    (overview.totals.suspendedServersCount ?? 0) > 0
+                      ? 'text-rose-300'
+                      : 'text-slate-300'
+                  }`}
+                >
+                  {overview.totals.suspendedServersCount ?? 0}
                 </span>
               </div>
               <div className="flex justify-between rounded-xl border border-slate-800 bg-obsidian-950/80 px-3.5 py-2.5">
@@ -434,64 +583,369 @@ export function AdminPage() {
         </section>
       )}
 
-      {/* TAB 3: SERVERS & 10-BOT FLEET */}
+      {/* TAB 3: SERVERS & 11-BOT FLEET CONTROL */}
       {activeTab === 'servers' && (
         <section className="glass-panel mt-6 p-6">
-          <h2 className="font-display text-xl font-bold text-white">
-            Connected Discord Server Fleet
-          </h2>
-          {servers.length === 0 ? (
-            <p className="mt-4 text-sm text-slate-400">
-              No Discord servers synced or joined yet.
+          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+            <div>
+              <h2 className="font-display text-xl font-bold text-white">
+                Connected Discord Server Fleet &amp; Remote Controls
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Track every server that added CARDOSO BOTS, view its owner, toggle any of the 11
+                bots, suspend/re-open access immediately, or remove the bot remotely.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  aria-label="Search Discord servers"
+                  value={serverSearch}
+                  onChange={(e) => setServerSearch(e.target.value)}
+                  placeholder="Search server, ID, or owner..."
+                  className="w-56 rounded-xl border border-slate-700 bg-obsidian-950 py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+
+              {(
+                [
+                  { id: 'all', label: `All (${servers.length})` },
+                  {
+                    id: 'active',
+                    label: `Active (${servers.filter((s) => s.botPresent && !s.suspended).length})`,
+                  },
+                  {
+                    id: 'suspended',
+                    label: `Suspended (${servers.filter((s) => s.suspended).length})`,
+                  },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setServerFilter(pill.id)}
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                    serverFilter === pill.id
+                      ? 'bg-amber-400 text-obsidian-950'
+                      : 'border border-slate-800 bg-obsidian-950 text-slate-300 hover:border-amber-400/40'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredServers.length === 0 ? (
+            <p className="mt-6 text-sm text-slate-400">
+              {servers.length === 0
+                ? 'No Discord servers synced or joined yet.'
+                : 'No servers match your current search or filter.'}
             </p>
           ) : (
-            <div className="mt-5 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-800 uppercase text-slate-400">
-                    <th className="pb-3 pr-3">Server</th>
-                    <th className="pb-3 pr-3">Bot Presence</th>
-                    <th className="pb-3 pr-3">Enabled Bots</th>
-                    <th className="pb-3 pr-3">Commands (30d)</th>
-                    <th className="pb-3 pr-3">Mod Logs</th>
-                    <th className="pb-3">Open Tickets</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {servers.map((srv) => (
-                    <tr key={srv.guildId}>
-                      <td className="py-3 pr-3">
-                        <p className="font-semibold text-white">{srv.name}</p>
-                        <p className="font-mono text-[11px] text-slate-400">{srv.guildId}</p>
-                      </td>
-                      <td className="py-3 pr-3">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
-                            srv.botPresent
-                              ? 'bg-emerald-500/15 text-emerald-300'
-                              : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          {srv.botPresent ? 'Bot Active' : 'Not Invited'}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-3">
-                        <span className="font-mono font-bold text-cyan-300">
-                          {srv.enabledBotsCount}/10
-                        </span>
-                        {srv.enabledBotIds.length > 0 && (
-                          <p className="mt-0.5 font-mono text-[10px] text-slate-400">
-                            {srv.enabledBotIds.join(', ')}
-                          </p>
+            <div className="mt-5 space-y-4">
+              {filteredServers.map((srv) => {
+                const isBusy = busyGuildId === srv.guildId;
+                const isExpanded = expandedGuildId === srv.guildId;
+                const modules = guildModulesMap[srv.guildId] ?? [];
+                const totalBots = srv.totalBotsCount ?? 11;
+
+                return (
+                  <div
+                    key={srv.guildId}
+                    className={`rounded-2xl border p-4 transition ${
+                      srv.suspended
+                        ? 'border-rose-500/45 bg-rose-950/15'
+                        : 'border-slate-800 bg-obsidian-950/75'
+                    }`}
+                  >
+                    <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+                      {/* Left: Server Identity + Owner + Dates */}
+                      <div className="flex items-start gap-3.5">
+                        {srv.iconUrl ? (
+                          <img
+                            src={srv.iconUrl}
+                            alt={srv.name}
+                            className="h-11 w-11 shrink-0 rounded-xl border border-slate-700 object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-obsidian-900 font-display text-sm font-bold text-cyan-300">
+                            {srv.name.slice(0, 2).toUpperCase()}
+                          </div>
                         )}
-                      </td>
-                      <td className="py-3 pr-3 font-mono text-sky-300">{srv.commands30d}</td>
-                      <td className="py-3 pr-3 font-mono text-amber-300">{srv.moderationActions}</td>
-                      <td className="py-3 font-mono text-violet-300">{srv.openTickets}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="truncate font-display text-base font-bold text-white">
+                              {srv.name}
+                            </h3>
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+                                srv.botPresent
+                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  : 'bg-slate-800 text-slate-400'
+                              }`}
+                            >
+                              {srv.botPresent ? 'Bot Active' : 'Not in Server'}
+                            </span>
+                            {srv.suspended ? (
+                              <span className="rounded-full border border-rose-500/50 bg-rose-500/20 px-2.5 py-0.5 font-mono text-[10px] font-bold text-rose-200">
+                                SUSPENDED
+                              </span>
+                            ) : (
+                              <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
+                                SERVICE OPEN
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
+                            <span className="font-mono">ID: {srv.guildId}</span>
+                            <span>
+                              Owner:{' '}
+                              <span className="font-semibold text-slate-200">
+                                {srv.ownerUsername ?? srv.ownerDiscordId ?? 'Pending bot sync'}
+                              </span>
+                            </span>
+                            <span>
+                              Members:{' '}
+                              <span className="font-mono text-slate-200">
+                                {srv.memberCount ?? '—'}
+                              </span>
+                            </span>
+                            {srv.joinedAt && (
+                              <span>
+                                Joined:{' '}
+                                <span className="font-mono text-slate-300">
+                                  {srv.joinedAt.slice(0, 10)}
+                                </span>
+                              </span>
+                            )}
+                          </div>
+
+                          {srv.suspended && (
+                            <p className="mt-1.5 text-xs text-rose-300">
+                              ⛔ Suspended{srv.suspendedReason ? `: ${srv.suspendedReason}` : ''}{' '}
+                              {srv.suspendedAt ? `(${srv.suspendedAt.slice(0, 10)})` : ''}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Right: Telemetry + Action Controls */}
+                      <div className="flex flex-col items-start gap-3 lg:items-end">
+                        <div className="flex flex-wrap gap-3 text-[11px]">
+                          <span className="rounded-lg border border-slate-800 bg-obsidian-900/90 px-2.5 py-1 font-mono text-cyan-300">
+                            Bots: {srv.enabledBotsCount}/{totalBots}
+                          </span>
+                          <span className="rounded-lg border border-slate-800 bg-obsidian-900/90 px-2.5 py-1 font-mono text-sky-300">
+                            Cmds 30d: {srv.commands30d}
+                          </span>
+                          <span className="rounded-lg border border-slate-800 bg-obsidian-900/90 px-2.5 py-1 font-mono text-amber-300">
+                            Mod: {srv.moderationActions}
+                          </span>
+                          <span className="rounded-lg border border-slate-800 bg-obsidian-900/90 px-2.5 py-1 font-mono text-violet-300">
+                            Tickets: {srv.openTickets}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleToggleExpandServerBots(srv.guildId)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition disabled:opacity-50 ${
+                              isExpanded
+                                ? 'border-cyan-400 bg-cyan-400/20 text-cyan-100'
+                                : 'border-cyan-400/40 bg-cyan-400/10 text-cyan-200 hover:bg-cyan-400/20'
+                            }`}
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                            <span>{isExpanded ? 'Hide Bots' : `Manage Bots (${totalBots})`}</span>
+                          </button>
+
+                          {srv.suspended ? (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleUpdateServerSuspension(srv.guildId, false)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
+                            >
+                              <PlayCircle className="h-3.5 w-3.5" />
+                              <span>Re-open Server</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => {
+                                setSuspendPromptGuildId(
+                                  suspendPromptGuildId === srv.guildId ? null : srv.guildId
+                                );
+                                setSuspendReasonInput('');
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-500/10 px-3 py-1.5 text-[11px] font-semibold text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-50"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              <span>Suspend Server</span>
+                            </button>
+                          )}
+
+                          {srv.botPresent &&
+                            (confirmLeaveGuildId === srv.guildId ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleLeaveServer(srv.guildId)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-rose-500 disabled:opacity-50"
+                                >
+                                  <LogOut className="h-3.5 w-3.5" />
+                                  <span>Confirm Leave</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmLeaveGuildId(null)}
+                                  className="rounded-lg border border-slate-700 px-2 py-1.5 text-[11px] text-slate-300 hover:text-white"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmLeaveGuildId(srv.guildId)}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-obsidian-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 transition hover:border-rose-500/50 hover:text-rose-200 disabled:opacity-50"
+                              >
+                                <LogOut className="h-3.5 w-3.5" />
+                                <span>Leave Server</span>
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Inline Suspend Reason Confirmation Bar */}
+                    {suspendPromptGuildId === srv.guildId && !srv.suspended && (
+                      <div className="mt-4 flex flex-col gap-2 rounded-xl border border-rose-500/40 bg-obsidian-900/90 p-3 sm:flex-row sm:items-center">
+                        <input
+                          type="text"
+                          aria-label={`Suspension reason for ${srv.name}`}
+                          value={suspendReasonInput}
+                          onChange={(e) => setSuspendReasonInput(e.target.value)}
+                          placeholder="Optional reason (e.g. Spam / Billing / Admin review)..."
+                          maxLength={240}
+                          className="flex-1 rounded-lg border border-slate-700 bg-obsidian-950 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-rose-400 focus:outline-none"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleUpdateServerSuspension(
+                                srv.guildId,
+                                true,
+                                suspendReasonInput
+                              )
+                            }
+                            className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-rose-500 disabled:opacity-50"
+                          >
+                            Confirm Suspend
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSuspendPromptGuildId(null);
+                              setSuspendReasonInput('');
+                            }}
+                            className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:text-white"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Inline 11-Bot Per-Server Control Drawer */}
+                    {isExpanded && (
+                      <div className="mt-4 border-t border-slate-800 pt-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-cyan-200">
+                            Individual Bot Modules for {srv.name}
+                          </p>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy || loadingGuildModulesId === srv.guildId}
+                              onClick={() => void handleBulkServerBots(srv.guildId, true)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
+                            >
+                              <Power className="h-3 w-3" />
+                              <span>Enable All ({totalBots})</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy || loadingGuildModulesId === srv.guildId}
+                              onClick={() => void handleBulkServerBots(srv.guildId, false)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/20 disabled:opacity-50"
+                            >
+                              <Power className="h-3 w-3" />
+                              <span>Disable All</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {loadingGuildModulesId === srv.guildId ? (
+                          <p className="mt-3 text-xs text-slate-400">
+                            Loading bot modules for this server...
+                          </p>
+                        ) : (
+                          <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                            {modules.map((mod) => (
+                              <div
+                                key={mod.bot.id}
+                                className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-obsidian-900/80 px-3 py-2.5"
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate text-xs font-semibold text-white">
+                                    {mod.bot.name}
+                                  </p>
+                                  <p className="truncate text-[10px] text-slate-400">
+                                    {mod.bot.categoryLabel}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  aria-label={`Toggle ${mod.bot.name} for ${srv.name}`}
+                                  onClick={() =>
+                                    void handleToggleServerBot(
+                                      srv.guildId,
+                                      mod.bot.id,
+                                      !mod.enabled
+                                    )
+                                  }
+                                  className={`shrink-0 rounded-full px-2.5 py-1 font-mono text-[10px] font-bold transition disabled:opacity-50 ${
+                                    mod.enabled
+                                      ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                                      : 'border border-slate-700 bg-obsidian-950 text-slate-400 hover:border-slate-500 hover:text-white'
+                                  }`}
+                                >
+                                  {mod.enabled ? 'ON' : 'OFF'}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>

@@ -30,6 +30,15 @@ const updateRoleSchema = z.object({
   role: z.enum(['USER', 'ADMIN']),
 });
 
+const updateServerStatusSchema = z.object({
+  suspended: z.boolean(),
+  reason: z.string().trim().max(240).optional().nullable(),
+});
+
+const updateServerBotSchema = z.object({
+  enabled: z.boolean(),
+});
+
 export interface AdminRouterDeps {
   config: ApiConfig;
   authStore: AuthStore;
@@ -109,6 +118,7 @@ export function createAdminRouter({
           activeSessionsCount,
           serversCount: uniqueGuildIds.size,
           botPresentServersCount: presences.filter((p) => p.botPresent).length,
+          suspendedServersCount: presences.filter((p) => p.suspended).length,
           enabledBotsTotal: enabledModules.length,
           commands30dTotal: globalStats.commandsTotal,
           moderationActionsTotal: globalStats.moderationTotal,
@@ -271,11 +281,18 @@ export function createAdminRouter({
 
       const presenceMap = new Map(presences.map((p) => [p.guildId, p]));
       const guildNameMap = new Map<string, string>();
+      const guildIconMap = new Map<string, string | null>();
       for (const row of connectedGuildRows) {
         guildNameMap.set(row.guild.guildId, row.guild.name);
+        if (row.guild.iconUrl) {
+          guildIconMap.set(row.guild.guildId, row.guild.iconUrl);
+        }
       }
       for (const p of presences) {
         guildNameMap.set(p.guildId, p.name);
+        if (p.iconUrl) {
+          guildIconMap.set(p.guildId, p.iconUrl);
+        }
       }
 
       const enabledByGuild = new Map<string, string[]>();
@@ -301,9 +318,18 @@ export function createAdminRouter({
           return {
             guildId,
             name,
+            iconUrl: presence?.iconUrl ?? guildIconMap.get(guildId) ?? null,
+            ownerDiscordId: presence?.ownerDiscordId ?? null,
+            ownerUsername: presence?.ownerUsername ?? null,
+            joinedAt: presence?.joinedAt ?? null,
             botPresent: presence?.botPresent ?? false,
+            suspended: Boolean(presence?.suspended),
+            suspendedReason: presence?.suspendedReason ?? null,
+            suspendedAt: presence?.suspendedAt ?? null,
+            suspendedBy: presence?.suspendedBy ?? null,
             memberCount: presence?.memberCount ?? null,
             enabledBotsCount: enabledBotIds.length,
+            totalBotsCount: CARDOSO_BOTS.length,
             enabledBotIds,
             commands30d: stats?.commands ?? 0,
             moderationActions: stats?.moderation ?? 0,
@@ -313,12 +339,253 @@ export function createAdminRouter({
         }
       );
 
-      servers.sort((a, b) => b.enabledBotsCount - a.enabledBotsCount || a.name.localeCompare(b.name));
+      servers.sort(
+        (a, b) =>
+          Number(b.botPresent) - Number(a.botPresent) ||
+          b.enabledBotsCount - a.enabledBotsCount ||
+          a.name.localeCompare(b.name)
+      );
 
       res.json({
         servers,
         total: servers.length,
         timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // 5b. Suspend or Re-open (Re-enable) a Discord server across both Bot Engine & Customer Web API
+  router.patch('/servers/:guildId/status', async (req: AuthenticatedRequest, res, next) => {
+    const rawGuildId = req.params.guildId;
+    const guildId = typeof rawGuildId === 'string' ? rawGuildId.trim() : '';
+    const parsed = updateServerStatusSchema.safeParse(req.body);
+    if (!guildId || !parsed.success) {
+      res.status(400).json({
+        error: 'Valid guildId and suspended (boolean) are required.',
+      });
+      return;
+    }
+
+    try {
+      const existing = await botConfigStore.getServerPresence(guildId);
+      const cleanReason = parsed.data.reason?.trim() || null;
+      const updated = await botConfigStore.setServerSuspended({
+        guildId,
+        guildName: existing?.name,
+        suspended: parsed.data.suspended,
+        reason: parsed.data.suspended ? cleanReason : null,
+        actorUserId: req.authUser!.id,
+      });
+
+      const serverLabel = updated.name || guildId;
+      await featureStore.recordAuditEvent({
+        severity: 'security',
+        category: 'bot',
+        action: parsed.data.suspended ? 'ADMIN_SUSPENDED_SERVER' : 'ADMIN_REINSTATED_SERVER',
+        actorUserId: req.authUser!.id,
+        targetId: guildId,
+        message: parsed.data.suspended
+          ? `Admin ${req.authUser!.email} suspended server "${serverLabel}" (${guildId})${
+              cleanReason ? ` — Reason: ${cleanReason}` : ''
+            }.`
+          : `Admin ${req.authUser!.email} re-enabled server "${serverLabel}" (${guildId}).`,
+      });
+
+      res.json({
+        server: updated,
+        message: parsed.data.suspended
+          ? `Server "${serverLabel}" has been suspended. Bot commands and customer dashboard edits are now blocked.`
+          : `Server "${serverLabel}" has been re-opened. CARDOSO BOTS access is restored.`,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // 5c. Inspect all 11 modular bots for any server (Admin fleet control)
+  router.get('/servers/:guildId/bots', async (req, res, next) => {
+    const rawGuildId = req.params.guildId;
+    const guildId = typeof rawGuildId === 'string' ? rawGuildId.trim() : '';
+    if (!guildId) {
+      res.status(400).json({ error: 'Valid guildId is required.' });
+      return;
+    }
+
+    try {
+      const [modules, presence] = await Promise.all([
+        botConfigStore.listGuildModules(guildId),
+        botConfigStore.getServerPresence(guildId),
+      ]);
+
+      res.json({
+        guildId,
+        presence,
+        modules,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // 5d. Admin toggle a single modular bot ON/OFF for any server
+  router.patch('/servers/:guildId/bots/:botId', async (req: AuthenticatedRequest, res, next) => {
+    const rawGuildId = req.params.guildId;
+    const rawBotId = req.params.botId;
+    const guildId = typeof rawGuildId === 'string' ? rawGuildId.trim() : '';
+    const botId = typeof rawBotId === 'string' ? rawBotId.trim().toLowerCase() : '';
+    const parsed = updateServerBotSchema.safeParse(req.body);
+    if (!guildId || !botId || !parsed.success) {
+      res.status(400).json({ error: 'Valid guildId, botId, and enabled (boolean) are required.' });
+      return;
+    }
+
+    try {
+      const presence = await botConfigStore.getServerPresence(guildId);
+      const updated = await botConfigStore.upsertGuildModule({
+        guildId,
+        guildName: presence?.name,
+        botId,
+        enabled: parsed.data.enabled,
+        updatedByUserId: req.authUser!.id,
+      });
+
+      await featureStore.recordAuditEvent({
+        severity: 'security',
+        category: 'bot',
+        action: 'ADMIN_TOGGLED_SERVER_BOT',
+        actorUserId: req.authUser!.id,
+        targetId: `${guildId}:${botId}`,
+        message: `Admin ${req.authUser!.email} ${parsed.data.enabled ? 'enabled' : 'disabled'} ${
+          updated.bot.name
+        } on server "${presence?.name ?? guildId}" (${guildId}).`,
+      });
+
+      res.json({
+        guildId,
+        module: updated,
+        message: `${updated.bot.name} ${parsed.data.enabled ? 'enabled' : 'disabled'} for ${
+          presence?.name ?? guildId
+        }.`,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Unknown bot module')) {
+        res.status(404).json({ error: error.message });
+        return;
+      }
+      next(error);
+    }
+  });
+
+  // 5e. Admin bulk Enable All or Disable All modular bots for a server
+  router.post('/servers/:guildId/bots/bulk', async (req: AuthenticatedRequest, res, next) => {
+    const rawGuildId = req.params.guildId;
+    const guildId = typeof rawGuildId === 'string' ? rawGuildId.trim() : '';
+    const parsed = updateServerBotSchema.safeParse(req.body);
+    if (!guildId || !parsed.success) {
+      res.status(400).json({ error: 'Valid guildId and enabled (boolean) are required.' });
+      return;
+    }
+
+    try {
+      const presence = await botConfigStore.getServerPresence(guildId);
+      const updatedModules = [];
+      for (const bot of CARDOSO_BOTS) {
+        const mod = await botConfigStore.upsertGuildModule({
+          guildId,
+          guildName: presence?.name,
+          botId: bot.id,
+          enabled: parsed.data.enabled,
+          updatedByUserId: req.authUser!.id,
+        });
+        updatedModules.push(mod);
+      }
+
+      await featureStore.recordAuditEvent({
+        severity: 'security',
+        category: 'bot',
+        action: 'ADMIN_BULK_TOGGLED_SERVER_BOTS',
+        actorUserId: req.authUser!.id,
+        targetId: guildId,
+        message: `Admin ${req.authUser!.email} ${
+          parsed.data.enabled ? 'enabled ALL' : 'disabled ALL'
+        } ${CARDOSO_BOTS.length} bot modules on server "${presence?.name ?? guildId}" (${guildId}).`,
+      });
+
+      res.json({
+        guildId,
+        enabled: parsed.data.enabled,
+        updatedCount: updatedModules.length,
+        modules: updatedModules,
+        message: `${parsed.data.enabled ? 'Enabled' : 'Disabled'} all ${
+          updatedModules.length
+        } CARDOSO bots on ${presence?.name ?? guildId}.`,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // 5f. Force-remove (leave) a Discord server via Discord REST API
+  router.post('/servers/:guildId/leave', async (req: AuthenticatedRequest, res, next) => {
+    const rawGuildId = req.params.guildId;
+    const guildId = typeof rawGuildId === 'string' ? rawGuildId.trim() : '';
+    if (!/^\d{5,25}$/.test(guildId)) {
+      res.status(400).json({ error: 'Valid numeric Discord guildId is required.' });
+      return;
+    }
+
+    const botToken = process.env.DISCORD_BOT_TOKEN?.trim() ?? '';
+    if (!botToken) {
+      res.status(503).json({
+        error:
+          'DISCORD_BOT_TOKEN is not configured on this API service. Use "Suspend Server" to block CARDOSO immediately via the shared database, or set DISCORD_BOT_TOKEN on the API host to enable remote server removal.',
+      });
+      return;
+    }
+
+    try {
+      const existing = await botConfigStore.getServerPresence(guildId);
+      const discordRes = await fetch(
+        `https://discord.com/api/v10/users/@me/guilds/${encodeURIComponent(guildId)}`,
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bot ${botToken}`,
+          },
+          signal: AbortSignal.timeout(10_000),
+        }
+      );
+
+      if (!discordRes.ok && discordRes.status !== 204 && discordRes.status !== 404) {
+        res.status(502).json({
+          error: `Discord API returned HTTP ${discordRes.status} while attempting to leave server ${guildId}.`,
+        });
+        return;
+      }
+
+      const serverName = existing?.name ?? `Discord Server ${guildId}`;
+      await botConfigStore.upsertServerPresence({
+        guildId,
+        name: serverName,
+        botPresent: false,
+      });
+
+      await featureStore.recordAuditEvent({
+        severity: 'security',
+        category: 'bot',
+        action: 'ADMIN_REMOVED_BOT_FROM_SERVER',
+        actorUserId: req.authUser!.id,
+        targetId: guildId,
+        message: `Admin ${req.authUser!.email} forced CARDOSO BOTS to leave server "${serverName}" (${guildId}).`,
+      });
+
+      res.json({
+        guildId,
+        botPresent: false,
+        message: `CARDOSO BOTS has left server "${serverName}" (${guildId}).`,
       });
     } catch (error) {
       next(error);

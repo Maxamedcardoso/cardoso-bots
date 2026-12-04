@@ -416,6 +416,24 @@ export function DashboardPage() {
                     )}
                   </div>
 
+                  {selectedServer.suspended && (
+                    <div
+                      role="alert"
+                      className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-500/50 bg-rose-500/15 p-3.5 text-xs text-rose-200"
+                    >
+                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                      <div>
+                        <p className="font-semibold text-white">
+                          CARDOSO BOTS is currently suspended for this server
+                        </p>
+                        <p className="mt-0.5 text-rose-200/90">
+                          {selectedServer.suspendedReason ||
+                            'Bot commands and configuration changes are paused by platform administration. Contact support to restore access.'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   <div
                     className="mt-5 flex flex-wrap gap-2 border-t border-slate-800 pt-4"
                     role="tablist"

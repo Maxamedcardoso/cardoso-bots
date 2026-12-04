@@ -157,6 +157,8 @@ export function createServersRouter({
           guildId: guild.guildId,
           guildName: guild.name,
           botPresent: Boolean(presence?.botPresent),
+          suspended: Boolean(presence?.suspended),
+          suspendedReason: presence?.suspendedReason ?? null,
           inviteUrl: buildDiscordBotInviteUrl(config.discordClientId, guild.guildId),
           storageEngine: botConfigStore.engine,
           modules,
@@ -189,6 +191,16 @@ export function createServersRouter({
       const guild = req.authorizedGuild!;
 
       try {
+        const suspension = await botConfigStore.getServerSuspension(guild.guildId);
+        if (suspension.suspended) {
+          res.status(403).json({
+            error: suspension.reason
+              ? `This server is currently suspended by platform administration (${suspension.reason}). Contact CARDOSO support to restore access.`
+              : 'This server is currently suspended by platform administration. Contact CARDOSO support to restore access.',
+          });
+          return;
+        }
+
         const updated = await botConfigStore.upsertGuildModule({
           guildId: guild.guildId,
           guildName: guild.name,

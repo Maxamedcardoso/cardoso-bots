@@ -872,4 +872,233 @@ describe('CARDOSO BOTS Phase 1 & Phase 2 Web Application', () => {
       ).toBeInTheDocument();
     });
   });
+
+  it('allows platform ADMIN to inspect connected servers, suspend/re-open a server, and toggle bots from Servers & Bots tab', async () => {
+    const user = userEvent.setup();
+    let suspendedState = false;
+    let musicEnabledState = true;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/auth/me')) {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            user: {
+              id: 'usr_admin_fleet',
+              email: 'founder@cardosobots.org',
+              displayName: 'Mohamed Admin',
+              role: 'ADMIN',
+              discordAccount: null,
+              createdAt: '2026-12-01T10:00:00.000Z',
+              lastLoginAt: '2026-12-04T06:00:00.000Z',
+            },
+            discordOAuthConfigured: true,
+            discordRedirectUri: 'http://127.0.0.1:4000/api/auth/discord/callback',
+            sessionExpiresAt: '2026-12-10T20:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/admin/overview')) {
+        return new Response(
+          JSON.stringify({
+            phase: 8,
+            storageEngine: 'postgresql-prisma',
+            totals: {
+              usersCount: 2,
+              adminUsersCount: 1,
+              activeSessionsCount: 1,
+              serversCount: 1,
+              botPresentServersCount: 1,
+              suspendedServersCount: suspendedState ? 1 : 0,
+              enabledBotsTotal: musicEnabledState ? 1 : 0,
+              commands30dTotal: 42,
+              moderationActionsTotal: 3,
+              openTicketsTotal: 1,
+              supportInquiriesCount: 0,
+              securityEventsCount: 1,
+            },
+            botAdoption: [],
+            timestamp: '2026-12-04T06:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/admin/users')) {
+        return new Response(JSON.stringify({ users: [], total: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/admin/servers/999000111/status') && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body ?? '{}')) as { suspended: boolean };
+        suspendedState = body.suspended;
+        return new Response(
+          JSON.stringify({
+            message: suspendedState
+              ? 'Server "Somali Music Club" has been suspended.'
+              : 'Server "Somali Music Club" has been re-opened.',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/admin/servers/999000111/bots/cardoso-music') && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body ?? '{}')) as { enabled: boolean };
+        musicEnabledState = body.enabled;
+        return new Response(
+          JSON.stringify({
+            guildId: '999000111',
+            module: {
+              bot: {
+                id: 'cardoso-music',
+                slug: 'cardoso-music',
+                name: 'CARDOSO MUSIC',
+                categoryLabel: 'Engagement',
+              },
+              enabled: musicEnabledState,
+              config: {},
+              updatedAt: '2026-12-04T06:05:00.000Z',
+              updatedByUserId: 'usr_admin_fleet',
+            },
+            message: `CARDOSO MUSIC ${musicEnabledState ? 'enabled' : 'disabled'} for Somali Music Club.`,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/admin/servers/999000111/bots')) {
+        return new Response(
+          JSON.stringify({
+            guildId: '999000111',
+            modules: [
+              {
+                bot: {
+                  id: 'cardoso-music',
+                  slug: 'cardoso-music',
+                  name: 'CARDOSO MUSIC',
+                  categoryLabel: 'Engagement',
+                },
+                enabled: musicEnabledState,
+                config: {},
+                updatedAt: '2026-12-04T06:00:00.000Z',
+                updatedByUserId: 'usr_admin_fleet',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/admin/servers')) {
+        return new Response(
+          JSON.stringify({
+            servers: [
+              {
+                guildId: '999000111',
+                name: 'Somali Music Club',
+                ownerDiscordId: 'owner-123',
+                ownerUsername: 'Hassan (@hassan)',
+                joinedAt: '2026-12-03T12:00:00.000Z',
+                botPresent: true,
+                suspended: suspendedState,
+                suspendedReason: suspendedState ? 'Spam alert' : null,
+                memberCount: 320,
+                enabledBotsCount: musicEnabledState ? 1 : 0,
+                totalBotsCount: 11,
+                enabledBotIds: musicEnabledState ? ['cardoso-music'] : [],
+                commands30d: 42,
+                moderationActions: 3,
+                openTickets: 1,
+                updatedAt: '2026-12-04T06:00:00.000Z',
+              },
+            ],
+            total: 1,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/admin/system')) {
+        return new Response(
+          JSON.stringify({
+            phase: 8,
+            storageEngine: 'postgresql-prisma',
+            nodeVersion: 'v22.17.0',
+            platform: 'win32',
+            uptimeSeconds: 120,
+            memoryMb: { rss: 84, heapUsed: 32, heapTotal: 48 },
+            databaseUrlConfigured: true,
+            discordBotTokenConfigured: true,
+            discordOAuthConfigured: true,
+            adminEmailsConfiguredCount: 1,
+            aiStatus: {
+              neverSilentPaidSwitch: true,
+              freeFirstNotice: 'Free-First active.',
+              providers: [],
+              timestamp: '2026-12-04T06:00:00.000Z',
+            },
+            voiceStatus: {
+              phase: 5,
+              mode: 'single-speaker-mvp',
+              zeroSecretRecording: true,
+              storeRecordingsByDefault: false,
+              musicCopyrightGuardActive: true,
+              separateWorkerCommand: 'npm run dev:voice',
+              binaries: [],
+              timestamp: '2026-12-04T06:00:00.000Z',
+            },
+            jobs: [],
+            timestamp: '2026-12-04T06:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/admin/logs')) {
+        return new Response(
+          JSON.stringify({
+            auditEvents: [],
+            supportInquiries: [],
+            timestamp: '2026-12-04T06:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ status: 'ok' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    renderAt('/admin');
+    await screen.findByRole('heading', { level: 1, name: /Platform Administration & Monitoring/i });
+
+    await user.click(screen.getByRole('tab', { name: /Servers & Bots/i }));
+    expect(await screen.findByText('Somali Music Club')).toBeInTheDocument();
+    expect(screen.getByText(/Hassan \(@hassan\)/i)).toBeInTheDocument();
+
+    // Manage bots drawer + toggle CARDOSO MUSIC OFF
+    await user.click(screen.getByRole('button', { name: /Manage Bots/i }));
+    const toggleBtn = await screen.findByRole('button', {
+      name: /Toggle CARDOSO MUSIC for Somali Music Club/i,
+    });
+    await user.click(toggleBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/CARDOSO MUSIC disabled for Somali Music Club/i)).toBeInTheDocument();
+    });
+
+    // Suspend server with reason, then Re-open server
+    await user.click(screen.getByRole('button', { name: /Suspend Server/i }));
+    await user.type(
+      screen.getByLabelText(/Suspension reason for Somali Music Club/i),
+      'Spam alert'
+    );
+    await user.click(screen.getByRole('button', { name: /Confirm Suspend/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Server "Somali Music Club" has been suspended/i)).toBeInTheDocument();
+    });
+
+    const reopenBtn = await screen.findByRole('button', { name: /Re-open Server/i });
+    await user.click(reopenBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/Server "Somali Music Club" has been re-opened/i)).toBeInTheDocument();
+    });
+  });
 });

@@ -71,14 +71,35 @@ export class FileBotConfigStore implements BotConfigStore {
     return result;
   }
 
+  private normalizePresence(raw: Partial<ServerPresenceRecord> & { guildId: string; name: string }): ServerPresenceRecord {
+    return {
+      guildId: raw.guildId,
+      name: raw.name,
+      iconUrl: raw.iconUrl ?? null,
+      ownerDiscordId: raw.ownerDiscordId ?? null,
+      ownerUsername: raw.ownerUsername ?? null,
+      botPresent: Boolean(raw.botPresent),
+      suspended: Boolean(raw.suspended),
+      suspendedReason: raw.suspendedReason ?? null,
+      suspendedAt: raw.suspendedAt ?? null,
+      suspendedBy: raw.suspendedBy ?? null,
+      memberCount: raw.memberCount ?? null,
+      joinedAt: raw.joinedAt ?? null,
+      updatedAt: raw.updatedAt ?? new Date().toISOString(),
+    };
+  }
+
   async getServerPresence(guildId: string): Promise<ServerPresenceRecord | null> {
     const data = await this.readData();
-    return data.servers.find((s) => s.guildId === guildId) ?? null;
+    const found = data.servers.find((s) => s.guildId === guildId);
+    return found ? this.normalizePresence(found) : null;
   }
 
   async listAllServerPresences(): Promise<ServerPresenceRecord[]> {
     const data = await this.readData();
-    return [...data.servers].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return data.servers
+      .map((s) => this.normalizePresence(s))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   async listAllEnabledModules(): Promise<
@@ -97,16 +118,33 @@ export class FileBotConfigStore implements BotConfigStore {
   async upsertServerPresence(input: {
     guildId: string;
     name: string;
+    iconUrl?: string | null;
+    ownerDiscordId?: string | null;
+    ownerUsername?: string | null;
     botPresent: boolean;
     memberCount?: number | null;
   }): Promise<ServerPresenceRecord> {
     return this.mutate((data) => {
       const now = new Date().toISOString();
-      const existing = data.servers.find((s) => s.guildId === input.guildId);
+      const rawExisting = data.servers.find((s) => s.guildId === input.guildId);
+      const existing = rawExisting ? this.normalizePresence(rawExisting) : null;
       const next: ServerPresenceRecord = {
         guildId: input.guildId,
         name: input.name,
+        iconUrl: input.iconUrl !== undefined ? input.iconUrl : existing?.iconUrl ?? null,
+        ownerDiscordId:
+          input.ownerDiscordId !== undefined
+            ? input.ownerDiscordId
+            : existing?.ownerDiscordId ?? null,
+        ownerUsername:
+          input.ownerUsername !== undefined
+            ? input.ownerUsername
+            : existing?.ownerUsername ?? null,
         botPresent: input.botPresent,
+        suspended: existing?.suspended ?? false,
+        suspendedReason: existing?.suspendedReason ?? null,
+        suspendedAt: existing?.suspendedAt ?? null,
+        suspendedBy: existing?.suspendedBy ?? null,
         memberCount: input.memberCount ?? existing?.memberCount ?? null,
         joinedAt: input.botPresent ? (existing?.joinedAt ?? now) : existing?.joinedAt ?? null,
         updatedAt: now,
@@ -115,6 +153,50 @@ export class FileBotConfigStore implements BotConfigStore {
       data.servers.push(next);
       return next;
     });
+  }
+
+  async setServerSuspended(input: {
+    guildId: string;
+    guildName?: string;
+    suspended: boolean;
+    reason?: string | null;
+    actorUserId: string | null;
+  }): Promise<ServerPresenceRecord> {
+    return this.mutate((data) => {
+      const now = new Date().toISOString();
+      const rawExisting = data.servers.find((s) => s.guildId === input.guildId);
+      const existing = rawExisting ? this.normalizePresence(rawExisting) : null;
+      const cleanReason = input.suspended
+        ? (input.reason?.trim() || 'Suspended by platform administration.').slice(0, 240)
+        : null;
+
+      const next: ServerPresenceRecord = {
+        guildId: input.guildId,
+        name: input.guildName?.trim() || existing?.name || `Discord Server ${input.guildId}`,
+        iconUrl: existing?.iconUrl ?? null,
+        ownerDiscordId: existing?.ownerDiscordId ?? null,
+        ownerUsername: existing?.ownerUsername ?? null,
+        botPresent: existing?.botPresent ?? false,
+        suspended: input.suspended,
+        suspendedReason: cleanReason,
+        suspendedAt: input.suspended ? now : null,
+        suspendedBy: input.suspended ? input.actorUserId : null,
+        memberCount: existing?.memberCount ?? null,
+        joinedAt: existing?.joinedAt ?? null,
+        updatedAt: now,
+      };
+      data.servers = data.servers.filter((s) => s.guildId !== input.guildId);
+      data.servers.push(next);
+      return next;
+    });
+  }
+
+  async getServerSuspension(guildId: string): Promise<{ suspended: boolean; reason: string | null }> {
+    const presence = await this.getServerPresence(guildId);
+    return {
+      suspended: Boolean(presence?.suspended),
+      reason: presence?.suspended ? presence.suspendedReason ?? null : null,
+    };
   }
 
   async listGuildModules(guildId: string): Promise<ServerBotModuleState[]> {

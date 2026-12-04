@@ -374,6 +374,55 @@ export class CardosoBotEngine {
     const client = new Client({ intents });
     this.client = client;
 
+    const syncGuild = async (guild: Guild, notifyJoin = false) => {
+      const owner = await guild.fetchOwner().catch(() => null);
+      const ownerDiscordId = guild.ownerId || owner?.id || null;
+      const ownerUsername = owner?.user
+        ? owner.user.globalName
+          ? `${owner.user.globalName} (@${owner.user.username})`
+          : owner.user.username
+        : null;
+      const iconUrl = guild.iconURL({ size: 128 });
+
+      await this.store?.upsertServerPresence({
+        guildId: guild.id,
+        name: guild.name,
+        iconUrl,
+        ownerDiscordId,
+        ownerUsername,
+        botPresent: true,
+        memberCount: guild.memberCount,
+      });
+
+      if (notifyJoin) {
+        await this.featureStore
+          ?.recordAuditEvent({
+            severity: 'info',
+            category: 'bot',
+            action: 'SERVER_BOT_JOINED',
+            targetId: guild.id,
+            message: `Bot added to "${guild.name}" (${guild.id}) · Owner: ${
+              ownerUsername ?? ownerDiscordId ?? 'unknown'
+            } · Members: ${guild.memberCount}`,
+          })
+          .catch(() => undefined);
+
+        const alertChannelId = process.env.ADMIN_ALERT_CHANNEL_ID?.trim();
+        if (alertChannelId) {
+          const alertCh = await client.channels.fetch(alertChannelId).catch(() => null);
+          if (alertCh && alertCh.isTextBased() && 'send' in alertCh) {
+            await alertCh
+              .send(
+                `🆕 **CARDOSO BOTS added to a new server!**\n• Server: **${guild.name}** (\`${guild.id}\`)\n• Owner: **${
+                  ownerUsername ?? ownerDiscordId ?? 'Unknown'
+                }**\n• Members: **${guild.memberCount}**`
+              )
+              .catch(() => undefined);
+          }
+        }
+      }
+    };
+
     client.once(Events.ClientReady, async (readyClient) => {
       this.logger.info('CARDOSO Central Bot Engine (Phase 4) connected to Discord Gateway', {
         botTag: readyClient.user.tag,
@@ -382,13 +431,22 @@ export class CardosoBotEngine {
         privilegedIntents: this.config.enablePrivilegedIntents,
       });
 
+      const activeGuildIds = new Set<string>();
       for (const guild of readyClient.guilds.cache.values()) {
-        await this.store?.upsertServerPresence({
-          guildId: guild.id,
-          name: guild.name,
-          botPresent: true,
-          memberCount: guild.memberCount,
-        });
+        activeGuildIds.add(guild.id);
+        await syncGuild(guild, false);
+      }
+
+      // Mark any DB server previously flagged as botPresent=true that the bot is no longer in
+      const storedServers = (await this.store?.listAllServerPresences().catch(() => [])) ?? [];
+      for (const srv of storedServers) {
+        if (srv.botPresent && !activeGuildIds.has(srv.guildId)) {
+          await this.store?.upsertServerPresence({
+            guildId: srv.guildId,
+            name: srv.name,
+            botPresent: false,
+          });
+        }
       }
     });
 
@@ -396,13 +454,10 @@ export class CardosoBotEngine {
       this.logger.info('Bot joined Discord server', {
         guildId: guild.id,
         guildName: guild.name,
-      });
-      await this.store?.upsertServerPresence({
-        guildId: guild.id,
-        name: guild.name,
-        botPresent: true,
+        ownerId: guild.ownerId,
         memberCount: guild.memberCount,
       });
+      await syncGuild(guild, true);
     });
 
     client.on(Events.GuildDelete, async (guild) => {
@@ -410,11 +465,21 @@ export class CardosoBotEngine {
         guildId: guild.id,
         guildName: guild.name,
       });
+      this.registry?.getMusicPlayer().stopAndDisconnect(guild.id);
       await this.store?.upsertServerPresence({
         guildId: guild.id,
         name: guild.name,
         botPresent: false,
       });
+      await this.featureStore
+        ?.recordAuditEvent({
+          severity: 'warn',
+          category: 'bot',
+          action: 'SERVER_BOT_LEFT',
+          targetId: guild.id,
+          message: `Bot removed from "${guild.name}" (${guild.id}).`,
+        })
+        .catch(() => undefined);
     });
 
     client.on(Events.MessageCreate, async (message) => {
@@ -488,6 +553,8 @@ export class CardosoBotEngine {
 
     client.on(Events.GuildMemberAdd, async (member) => {
       if (!this.store || !this.featureStore) return;
+      const suspension = await this.store.getServerSuspension(member.guild.id);
+      if (suspension.suspended) return;
       const welcomeEnabled = await this.store.isBotEnabled(member.guild.id, 'cardoso-welcome');
       if (!welcomeEnabled) return;
 
@@ -509,6 +576,14 @@ export class CardosoBotEngine {
     client.on(Events.InteractionCreate, async (interaction) => {
       if (interaction.isButton() && interaction.customId === VERIFY_BUTTON_ID) {
         if (!interaction.guild || !this.featureStore || !this.store) return;
+        const suspension = await this.store.getServerSuspension(interaction.guild.id);
+        if (suspension.suspended) {
+          await interaction.reply({
+            content: '⛔ CARDOSO BOTS is currently suspended for this server by platform administration.',
+            flags: MessageFlags.Ephemeral,
+          });
+          return;
+        }
         const enabled = await this.store.isBotEnabled(interaction.guild.id, 'cardoso-welcome');
         if (!enabled) {
           await interaction.reply({
@@ -546,6 +621,17 @@ export class CardosoBotEngine {
         const guildId = interaction.guild.id;
         const musicManager = this.registry.getMusicManager();
         const musicPlayer = this.registry.getMusicPlayer();
+        if (this.store) {
+          const suspension = await this.store.getServerSuspension(guildId);
+          if (suspension.suspended) {
+            musicPlayer.stopAndDisconnect(guildId);
+            await interaction.reply({
+              content: '⛔ CARDOSO BOTS is currently suspended for this server by platform administration.',
+              flags: MessageFlags.Ephemeral,
+            });
+            return;
+          }
+        }
 
         try {
           if (interaction.customId === MUSIC_BTN_PAUSE) {
@@ -776,8 +862,17 @@ export class CardosoBotEngine {
       intervalMs: 60 * 1000,
       handler: async () => {
         if (!this.store || !this.featureStore || !client.isReady()) return;
+        // Stop active music/radio sessions on any guild suspended by platform admins
+        const presences = await this.store.listAllServerPresences().catch(() => []);
+        for (const srv of presences) {
+          if (srv.suspended) {
+            this.registry?.getMusicPlayer().stopAndDisconnect(srv.guildId);
+          }
+        }
         const due = await this.featureStore.listDueWorkflows();
         for (const wf of due) {
+          const suspension = await this.store.getServerSuspension(wf.guildId);
+          if (suspension.suspended) continue;
           const enabled = await this.store.isBotEnabled(wf.guildId, 'cardoso-automation');
           if (!enabled) continue;
           const channel = await client.channels.fetch(wf.channelId).catch(() => null);

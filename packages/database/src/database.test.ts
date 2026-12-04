@@ -248,4 +248,61 @@ describe('@cardoso/database Phase 3 core primitives', () => {
     const snapshot = await featureStore.getGlobalAnalyticsSnapshot(30);
     expect(snapshot.securityEventsTotal).toBeGreaterThanOrEqual(1);
   });
+
+  it('tracks server owner metadata, preserves joinedAt, and toggles admin server suspension', async () => {
+    const store = new FileBotConfigStore(tempDir);
+
+    const joined = await store.upsertServerPresence({
+      guildId: 'guild-owner-track-1',
+      name: 'Mogadishu Devs',
+      iconUrl: 'https://cdn.discordapp.com/icons/1/abc.png',
+      ownerDiscordId: 'owner-999',
+      ownerUsername: 'Mohamed (@cardoso)',
+      botPresent: true,
+      memberCount: 145,
+    });
+    expect(joined.ownerDiscordId).toBe('owner-999');
+    expect(joined.ownerUsername).toBe('Mohamed (@cardoso)');
+    expect(joined.suspended).toBe(false);
+    const originalJoinedAt = joined.joinedAt;
+
+    // Subsequent presence update preserves original joinedAt and owner info
+    const updatedPresence = await store.upsertServerPresence({
+      guildId: 'guild-owner-track-1',
+      name: 'Mogadishu Devs Hub',
+      botPresent: true,
+      memberCount: 160,
+    });
+    expect(updatedPresence.joinedAt).toBe(originalJoinedAt);
+    expect(updatedPresence.ownerUsername).toBe('Mohamed (@cardoso)');
+    expect(updatedPresence.memberCount).toBe(160);
+
+    // Admin suspends server
+    const suspended = await store.setServerSuspended({
+      guildId: 'guild-owner-track-1',
+      suspended: true,
+      reason: 'Abuse review',
+      actorUserId: 'usr_admin_1',
+    });
+    expect(suspended.suspended).toBe(true);
+    expect(suspended.suspendedReason).toBe('Abuse review');
+    expect(suspended.suspendedBy).toBe('usr_admin_1');
+    expect(await store.getServerSuspension('guild-owner-track-1')).toEqual({
+      suspended: true,
+      reason: 'Abuse review',
+    });
+
+    // Admin reinstates server
+    const reopened = await store.setServerSuspended({
+      guildId: 'guild-owner-track-1',
+      suspended: false,
+      actorUserId: 'usr_admin_1',
+    });
+    expect(reopened.suspended).toBe(false);
+    expect(reopened.suspendedReason).toBeNull();
+    expect(await store.getServerSuspension('guild-owner-track-1')).toEqual({
+      suspended: false,
+      reason: null,
+    });
+  });
 });

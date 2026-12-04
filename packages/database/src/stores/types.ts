@@ -9,7 +9,14 @@ import {
 export interface ServerPresenceRecord {
   guildId: string;
   name: string;
+  iconUrl?: string | null;
+  ownerDiscordId?: string | null;
+  ownerUsername?: string | null;
   botPresent: boolean;
+  suspended: boolean;
+  suspendedReason: string | null;
+  suspendedAt: string | null;
+  suspendedBy: string | null;
   memberCount: number | null;
   joinedAt: string | null;
   updatedAt: string;
@@ -32,9 +39,22 @@ export interface BotConfigStore {
   upsertServerPresence(input: {
     guildId: string;
     name: string;
+    iconUrl?: string | null;
+    ownerDiscordId?: string | null;
+    ownerUsername?: string | null;
     botPresent: boolean;
     memberCount?: number | null;
   }): Promise<ServerPresenceRecord>;
+
+  setServerSuspended(input: {
+    guildId: string;
+    guildName?: string;
+    suspended: boolean;
+    reason?: string | null;
+    actorUserId: string | null;
+  }): Promise<ServerPresenceRecord>;
+
+  getServerSuspension(guildId: string): Promise<{ suspended: boolean; reason: string | null }>;
 
   listGuildModules(guildId: string): Promise<ServerBotModuleState[]>;
   listAllEnabledModules(): Promise<Array<{ guildId: string; botId: string; updatedAt: string }>>;

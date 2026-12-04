@@ -615,6 +615,119 @@ export async function fetchAdminServers(): Promise<AdminServerSummary[]> {
   return body.servers;
 }
 
+export async function fetchAdminServerBots(
+  guildId: string
+): Promise<{ guildId: string; modules: ServerBotModuleState[] }> {
+  const response = await fetch(`/api/admin/servers/${encodeURIComponent(guildId)}/bots`, {
+    credentials: 'include',
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    guildId?: string;
+    modules?: ServerBotModuleState[];
+    error?: string;
+  };
+  if (!response.ok || !Array.isArray(body.modules)) {
+    throw new Error(body.error ?? 'Unable to load server bot modules.');
+  }
+  return {
+    guildId: body.guildId ?? guildId,
+    modules: body.modules,
+  };
+}
+
+export async function updateAdminServerStatus(
+  guildId: string,
+  input: { suspended: boolean; reason?: string }
+): Promise<{ message: string }> {
+  const response = await fetch(`/api/admin/servers/${encodeURIComponent(guildId)}/status`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    message?: string;
+    error?: string;
+  };
+  if (!response.ok) {
+    throw new Error(body.error ?? 'Unable to update server status.');
+  }
+  return {
+    message:
+      body.message ??
+      (input.suspended ? 'Server has been suspended.' : 'Server has been re-opened.'),
+  };
+}
+
+export async function updateAdminServerBot(
+  guildId: string,
+  botId: string,
+  enabled: boolean
+): Promise<{ module: ServerBotModuleState; message: string }> {
+  const response = await fetch(
+    `/api/admin/servers/${encodeURIComponent(guildId)}/bots/${encodeURIComponent(botId)}`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    }
+  );
+  const body = (await response.json().catch(() => ({}))) as {
+    module?: ServerBotModuleState;
+    message?: string;
+    error?: string;
+  };
+  if (!response.ok || !body.module) {
+    throw new Error(body.error ?? 'Unable to toggle server bot.');
+  }
+  return {
+    module: body.module,
+    message: body.message ?? 'Bot module status updated.',
+  };
+}
+
+export async function bulkUpdateAdminServerBots(
+  guildId: string,
+  enabled: boolean
+): Promise<{ modules: ServerBotModuleState[]; message: string }> {
+  const response = await fetch(`/api/admin/servers/${encodeURIComponent(guildId)}/bots/bulk`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    modules?: ServerBotModuleState[];
+    message?: string;
+    error?: string;
+  };
+  if (!response.ok || !Array.isArray(body.modules)) {
+    throw new Error(body.error ?? 'Unable to update server bots.');
+  }
+  return {
+    modules: body.modules,
+    message: body.message ?? 'All server bots updated.',
+  };
+}
+
+export async function leaveAdminServer(guildId: string): Promise<{ message: string }> {
+  const response = await fetch(`/api/admin/servers/${encodeURIComponent(guildId)}/leave`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    message?: string;
+    error?: string;
+  };
+  if (!response.ok) {
+    throw new Error(body.error ?? 'Unable to remove bot from server.');
+  }
+  return {
+    message: body.message ?? 'Bot removed from server.',
+  };
+}
+
 export async function fetchAdminSystem(): Promise<AdminSystemDiagnosticsResponse> {
   const response = await fetch('/api/admin/system', { credentials: 'include' });
   const body = (await response.json().catch(() => ({}))) as Partial<AdminSystemDiagnosticsResponse> & {

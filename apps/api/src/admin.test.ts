@@ -172,4 +172,125 @@ describe('CARDOSO BOTS Phase 7 Admin Dashboard & Strict RBAC API', () => {
     expect(logsRes.body.supportInquiries).toHaveLength(1);
     expect(logsRes.body.supportInquiries[0]?.email).toBe('owner@community.org');
   });
+
+  it('allows ADMIN to inspect server owner, toggle/bulk-toggle bots, suspend/re-open servers, and blocks customer edits while suspended', async () => {
+    // Re-authenticate customer and attach a manageable guild
+    const customerAgent = request.agent(app);
+    const loginCustomer = await customerAgent.post('/api/auth/login').send({
+      email: 'customer@example.com',
+      password: 'Password2026',
+    });
+    expect(loginCustomer.status).toBe(200);
+    const customerId = loginCustomer.body.user.id as string;
+
+    const guildId = '777888999000111222';
+    await authStore.saveUserGuilds(
+      customerId,
+      [
+        {
+          guildId,
+          name: 'Hargeisa Tech Hub',
+          iconUrl: 'https://cdn.discordapp.com/icons/777/icon.png',
+          owner: true,
+          permissionsBitfield: '8',
+          hasAdministrator: true,
+          hasManageGuild: true,
+          accessRole: 'OWNER',
+          syncedAt: new Date().toISOString(),
+        },
+      ],
+      new Date().toISOString()
+    );
+
+    await botConfigStore.upsertServerPresence({
+      guildId,
+      name: 'Hargeisa Tech Hub',
+      iconUrl: 'https://cdn.discordapp.com/icons/777/icon.png',
+      ownerDiscordId: 'owner-discord-77',
+      ownerUsername: 'Abdi (@abdi_dev)',
+      botPresent: true,
+      memberCount: 410,
+    });
+
+    // Customer cannot call any admin server-control write route (strict 403)
+    expect(
+      (await customerAgent.patch(`/api/admin/servers/${guildId}/status`).send({ suspended: true })).status
+    ).toBe(403);
+    expect((await customerAgent.get(`/api/admin/servers/${guildId}/bots`)).status).toBe(403);
+    expect(
+      (await customerAgent.patch(`/api/admin/servers/${guildId}/bots/cardoso-music`).send({ enabled: true })).status
+    ).toBe(403);
+    expect(
+      (await customerAgent.post(`/api/admin/servers/${guildId}/bots/bulk`).send({ enabled: true })).status
+    ).toBe(403);
+
+    // Log in as platform ADMIN
+    const adminAgent = request.agent(app);
+    const loginAdmin = await adminAgent.post('/api/auth/login').send({
+      email: 'founder@cardosobots.org',
+      password: 'AdminPass2026',
+    });
+    expect(loginAdmin.status).toBe(200);
+
+    // Admin sees server owner, member count, joinedAt, and totalBotsCount = 11
+    const fleetRes = await adminAgent.get('/api/admin/servers');
+    expect(fleetRes.status).toBe(200);
+    const targetSrv = fleetRes.body.servers.find((s: { guildId: string }) => s.guildId === guildId);
+    expect(targetSrv).toBeDefined();
+    expect(targetSrv.ownerUsername).toBe('Abdi (@abdi_dev)');
+    expect(targetSrv.ownerDiscordId).toBe('owner-discord-77');
+    expect(targetSrv.memberCount).toBe(410);
+    expect(targetSrv.totalBotsCount).toBe(11);
+    expect(targetSrv.suspended).toBe(false);
+
+    // Admin toggles a single bot and bulk-toggles all 11 bots
+    const toggleOne = await adminAgent
+      .patch(`/api/admin/servers/${guildId}/bots/cardoso-music`)
+      .send({ enabled: true });
+    expect(toggleOne.status).toBe(200);
+    expect(toggleOne.body.module.enabled).toBe(true);
+
+    const bulkEnable = await adminAgent
+      .post(`/api/admin/servers/${guildId}/bots/bulk`)
+      .send({ enabled: true });
+    expect(bulkEnable.status).toBe(200);
+    expect(bulkEnable.body.updatedCount).toBe(11);
+
+    // Admin suspends the server with a reason
+    const suspendRes = await adminAgent
+      .patch(`/api/admin/servers/${guildId}/status`)
+      .send({ suspended: true, reason: 'Manual admin pause' });
+    expect(suspendRes.status).toBe(200);
+    expect(suspendRes.body.server.suspended).toBe(true);
+    expect(suspendRes.body.server.suspendedReason).toBe('Manual admin pause');
+
+    // Overview reflects suspendedServersCount >= 1
+    const overviewRes = await adminAgent.get('/api/admin/overview');
+    expect(overviewRes.body.totals.suspendedServersCount).toBeGreaterThanOrEqual(1);
+
+    // Customer GET /api/servers/:guildId/bots sees suspended=true and PUT is blocked with 403
+    const customerBotsView = await customerAgent.get(`/api/servers/${guildId}/bots`);
+    expect(customerBotsView.status).toBe(200);
+    expect(customerBotsView.body.suspended).toBe(true);
+    expect(customerBotsView.body.suspendedReason).toBe('Manual admin pause');
+
+    const blockedCustomerPut = await customerAgent
+      .put(`/api/servers/${guildId}/bots/cardoso-ai`)
+      .send({ enabled: false });
+    expect(blockedCustomerPut.status).toBe(403);
+    expect(blockedCustomerPut.body.error).toContain('Manual admin pause');
+
+    // Admin re-opens the server -> customer can edit bots again
+    const reopenRes = await adminAgent
+      .patch(`/api/admin/servers/${guildId}/status`)
+      .send({ suspended: false });
+    expect(reopenRes.status).toBe(200);
+    expect(reopenRes.body.server.suspended).toBe(false);
+
+    const restoredCustomerPut = await customerAgent
+      .put(`/api/servers/${guildId}/bots/cardoso-ai`)
+      .send({ enabled: false });
+    expect(restoredCustomerPut.status).toBe(200);
+    expect(restoredCustomerPut.body.module.enabled).toBe(false);
+  });
 });

@@ -130,6 +130,8 @@ export function createDashboardRouter({
           iconUrl: guild.iconUrl,
           accessRole: guild.accessRole,
           botPresent: Boolean(presence?.botPresent),
+          suspended: Boolean(presence?.suspended),
+          suspendedReason: presence?.suspendedReason ?? null,
           inviteUrl: buildDiscordBotInviteUrl(config.discordClientId, guild.guildId),
           enabledBotsCount,
           commandsCount: usage.length,
@@ -266,6 +268,15 @@ export function createDashboardRouter({
 
       try {
         const guild = req.authorizedGuild!;
+        const suspension = await botConfigStore.getServerSuspension(guild.guildId);
+        if (suspension.suspended) {
+          res.status(403).json({
+            error: suspension.reason
+              ? `This server is currently suspended by platform administration (${suspension.reason}).`
+              : 'This server is currently suspended by platform administration.',
+          });
+          return;
+        }
         const updated = await botConfigStore.upsertGuildModule({
           guildId: guild.guildId,
           guildName: guild.name,
@@ -384,6 +395,15 @@ export function createDashboardRouter({
 
       try {
         const guild = req.authorizedGuild!;
+        const suspension = await botConfigStore.getServerSuspension(guild.guildId);
+        if (suspension.suspended) {
+          res.status(403).json({
+            error: suspension.reason
+              ? `This server is currently suspended by platform administration (${suspension.reason}).`
+              : 'This server is currently suspended by platform administration.',
+          });
+          return;
+        }
         const [musicMod, quranMod] = await Promise.all([
           botConfigStore.upsertGuildModule({
             guildId: guild.guildId,

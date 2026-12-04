@@ -235,6 +235,17 @@ export class ModularBotRegistry {
 
   async dispatchMessage(event: GuildMessageEventLike): Promise<void> {
     if (event.authorIsBot) return;
+    const suspension = await this.store.getServerSuspension(event.guildId);
+    if (suspension.suspended) {
+      if (this.musicPlayer.hasActiveConnection(event.guildId)) {
+        this.musicPlayer.stopAndDisconnect(event.guildId);
+      }
+      if (this.voiceManager.hasActiveSession(event.guildId)) {
+        this.voiceManager.leaveSession(event.guildId);
+      }
+      return;
+    }
+
     const ctx = this.createContext();
 
     for (const mod of this.modules.values()) {
@@ -262,6 +273,27 @@ export class ModularBotRegistry {
     // Acknowledge Discord immediately (<200ms) before any disk, DB, or AI I/O
     // so Discord never hits its strict 3-second "The application did not respond" timeout.
     await interaction.deferReply(isEphemeralCommand);
+
+    if (interaction.guildId) {
+      const suspension = await this.store.getServerSuspension(interaction.guildId);
+      if (suspension.suspended) {
+        if (this.musicPlayer.hasActiveConnection(interaction.guildId)) {
+          this.musicPlayer.stopAndDisconnect(interaction.guildId);
+        }
+        if (this.voiceManager.hasActiveSession(interaction.guildId)) {
+          this.voiceManager.leaveSession(interaction.guildId);
+        }
+        await interaction.reply({
+          content: [
+            '⛔ **CARDOSO BOTS is currently suspended for this server by platform administration.**',
+            ...(suspension.reason ? [`Reason: _${suspension.reason}_`] : []),
+            'Please contact platform support if you believe this was in error.',
+          ].join('\n'),
+          ephemeral: true,
+        });
+        return;
+      }
+    }
 
     if (cmdName === 'cardoso') {
       await this.handleCoreCommand(interaction);

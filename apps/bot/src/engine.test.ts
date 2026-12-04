@@ -656,4 +656,75 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
       fetchSpy.mockRestore();
     }
   }, 15_000);
+
+  it('blocks slash commands and prefix messages when a guild is suspended by admin and restores access when reopened', async () => {
+    const guildId = 'guild-suspend-enforce-1';
+    await store.upsertGuildModule({
+      guildId,
+      botId: 'cardoso-ai',
+      enabled: true,
+      updatedByUserId: 'admin',
+    });
+    await store.setServerSuspended({
+      guildId,
+      guildName: 'Suspended Test Guild',
+      suspended: true,
+      reason: 'Billing pause',
+      actorUserId: 'usr_admin_1',
+    });
+
+    // Slash command returns suspended notice
+    const slashWhileSuspended = createFakeInteraction({
+      commandName: 'cardoso',
+      subcommand: 'status',
+      guildId,
+    });
+    await registry.dispatchCommand(slashWhileSuspended.interaction);
+    expect(slashWhileSuspended.replies[0]?.content).toContain('suspended');
+    expect(slashWhileSuspended.replies[0]?.content).toContain('Billing pause');
+
+    // Prefix message ("cardoso ...") is ignored while suspended
+    let msgReplyWhileSuspended = '';
+    await registry.dispatchMessage({
+      guildId,
+      channelId: 'ch-1',
+      authorId: 'u-1',
+      authorUsername: 'Tester',
+      authorIsBot: false,
+      content: 'cardoso asc walaal sidee tahay?',
+      replyToMessage: async (text) => {
+        msgReplyWhileSuspended = text;
+      },
+    });
+    expect(msgReplyWhileSuspended).toBe('');
+
+    // Re-open the server -> both slash commands and prefix chat work again immediately
+    await store.setServerSuspended({
+      guildId,
+      suspended: false,
+      actorUserId: 'usr_admin_1',
+    });
+
+    const slashAfterReopen = createFakeInteraction({
+      commandName: 'cardoso',
+      subcommand: 'status',
+      guildId,
+    });
+    await registry.dispatchCommand(slashAfterReopen.interaction);
+    expect(slashAfterReopen.replies[0]?.content).not.toContain('suspended');
+
+    let msgReplyAfterReopen = '';
+    await registry.dispatchMessage({
+      guildId,
+      channelId: 'ch-1',
+      authorId: 'u-1',
+      authorUsername: 'Tester',
+      authorIsBot: false,
+      content: 'cardoso asc walaal sidee tahay?',
+      replyToMessage: async (text) => {
+        msgReplyAfterReopen = text;
+      },
+    });
+    expect(msgReplyAfterReopen).toContain('Waan fiicanahay');
+  });
 });

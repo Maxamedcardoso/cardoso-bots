@@ -178,6 +178,8 @@ export interface GuildBotConfigsResponse {
   guildId: string;
   guildName: string;
   botPresent: boolean;
+  suspended?: boolean;
+  suspendedReason?: string | null;
   inviteUrl: string | null;
   storageEngine: StorageEngineKind;
   modules: ServerBotModuleState[];
@@ -329,6 +331,8 @@ export interface DashboardServerSummary {
   iconUrl: string | null;
   accessRole: GuildAccessRole;
   botPresent: boolean;
+  suspended?: boolean;
+  suspendedReason?: string | null;
   inviteUrl: string | null;
   enabledBotsCount: number;
   commandsCount: number;
@@ -411,9 +415,18 @@ export interface AdminUserSummary {
 export interface AdminServerSummary {
   guildId: string;
   name: string;
+  iconUrl?: string | null;
+  ownerDiscordId?: string | null;
+  ownerUsername?: string | null;
+  joinedAt?: string | null;
   botPresent: boolean;
+  suspended?: boolean;
+  suspendedReason?: string | null;
+  suspendedAt?: string | null;
+  suspendedBy?: string | null;
   memberCount: number | null;
   enabledBotsCount: number;
+  totalBotsCount?: number;
   enabledBotIds: string[];
   commands30d: number;
   moderationActions: number;
@@ -440,6 +453,7 @@ export interface AdminOverviewResponse {
     activeSessionsCount: number;
     serversCount: number;
     botPresentServersCount: number;
+    suspendedServersCount?: number;
     enabledBotsTotal: number;
     commands30dTotal: number;
     moderationActionsTotal: number;
