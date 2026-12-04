@@ -1,8 +1,9 @@
 import { createLogger } from '@cardoso/database';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   CentralAiEngine,
   detectLanguage,
+  GeminiProviderAdapter,
   guardPromptInput,
   type AiProviderAdapter,
 } from './index.js';
@@ -162,5 +163,70 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     expect(out.sourceLanguage).toBe('so');
     expect(out.targetLanguage).toBe('en');
     expect(out.translatedText).toBe('Welcome to our community!');
+  });
+
+  it('supports new Google AI Studio AQ. keys via generativelanguage.googleapis.com first and falls back to Vertex AI Express when needed', async () => {
+    const calledUrls: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      calledUrls.push(url);
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: 'Waan fiicanahay walaal!' }] } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('Forbidden', { status: 403 });
+    });
+
+    try {
+      const adapter = new GeminiProviderAdapter({
+        apiKey: 'AQ.Ab8RN6TestStudioKeyExample',
+        model: 'gemini-2.5-flash',
+      });
+      const res = await adapter.generate({
+        systemPrompt: 'Be helpful.',
+        messages: [{ role: 'user', content: 'Asc' }],
+      });
+      expect(res.text).toBe('Waan fiicanahay walaal!');
+      expect(calledUrls[0]).toContain('generativelanguage.googleapis.com');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    // Now test Vertex AI Express AQ. key where AI Studio returns 403 and aiplatform succeeds
+    const fallbackUrls: string[] = [];
+    const fallbackSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      fallbackUrls.push(url);
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return new Response('Forbidden', { status: 403 });
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Vertex Express reply!' }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    try {
+      const adapter = new GeminiProviderAdapter({
+        apiKey: 'AQ.Ab8RN6TestVertexKeyExample',
+        model: 'gemini-2.5-flash',
+      });
+      const res = await adapter.generate({
+        systemPrompt: 'Be helpful.',
+        messages: [{ role: 'user', content: 'Hello' }],
+      });
+      expect(res.text).toBe('Vertex Express reply!');
+      expect(fallbackUrls).toHaveLength(2);
+      expect(fallbackUrls[0]).toContain('generativelanguage.googleapis.com');
+      expect(fallbackUrls[1]).toContain('aiplatform.googleapis.com');
+    } finally {
+      fallbackSpy.mockRestore();
+    }
   });
 });
