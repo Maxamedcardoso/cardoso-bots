@@ -109,6 +109,7 @@ const root = __dirname;
 const isWin = process.platform === 'win32';
 const npmBin = isWin ? 'npm.cmd' : 'npm';
 const prismaClientFile = path.join(root, 'node_modules', '.prisma', 'client', 'schema.prisma');
+const sourceSchemaFile = path.join(root, 'packages', 'database', 'prisma', 'schema.prisma');
 const discordJsDir = path.join(root, 'node_modules', 'discord.js');
 const botEntry = path.join(root, 'apps', 'bot', 'dist', 'index.js');
 
@@ -133,7 +134,12 @@ if (!fs.existsSync(discordJsDir)) {
   runStep(npmBin, ['install', '--omit=dev', '--no-audit', '--no-fund', '--prefer-offline'], 'Installing bot runtime dependencies (first boot only)');
 }
 
-if (!fs.existsSync(prismaClientFile)) {
+const prismaNeedsGenerate =
+  !fs.existsSync(prismaClientFile) ||
+  (fs.existsSync(sourceSchemaFile) &&
+    fs.readFileSync(sourceSchemaFile, 'utf8') !== fs.readFileSync(prismaClientFile, 'utf8'));
+
+if (prismaNeedsGenerate) {
   runStep(npmBin, ['run', 'db:generate'], 'Generating Linux Prisma Client');
 }
 

@@ -30,6 +30,7 @@ const requiredDistFiles = [
 ];
 
 const prismaGeneratedMarker = path.join(repoRoot, 'node_modules', '.prisma', 'client', 'schema.prisma');
+const sourcePrismaSchema = path.join(repoRoot, 'packages', 'database', 'prisma', 'schema.prisma');
 const botEntry = path.join(repoRoot, 'apps', 'bot', 'dist', 'index.js');
 
 function log(level, message, context = {}) {
@@ -97,7 +98,12 @@ if (!fs.existsSync(path.join(repoRoot, 'node_modules'))) {
   runNpmStep(['install', '--no-audit', '--no-fund'], 'dependency installation');
 }
 
-if (!fs.existsSync(prismaGeneratedMarker)) {
+const prismaNeedsGenerate =
+  !fs.existsSync(prismaGeneratedMarker) ||
+  (fs.existsSync(sourcePrismaSchema) &&
+    fs.readFileSync(sourcePrismaSchema, 'utf8') !== fs.readFileSync(prismaGeneratedMarker, 'utf8'));
+
+if (prismaNeedsGenerate) {
   runNpmStep(['run', 'db:generate'], 'Prisma Client generation');
 }
 
