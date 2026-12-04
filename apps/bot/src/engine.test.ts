@@ -4,6 +4,7 @@ import path from 'node:path';
 import { CentralAiEngine, type AiProviderAdapter } from '@cardoso/ai';
 import { createLogger, FileBotConfigStore, FileFeatureDataStore } from '@cardoso/database';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { loadBotConfig } from './config.js';
 import { createCatalogModulePlugins } from './modules/createDefaultModules.js';
 import { ModularBotRegistry } from './registry/moduleRegistry.js';
 import type {
@@ -726,5 +727,36 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
       },
     });
     expect(msgReplyAfterReopen).toContain('Waan fiicanahay');
+  });
+
+  it('derives HTTPS keep-alive health URL cleanly and defaults to 5-minute interval', () => {
+    const prevKeepAlive = process.env.KEEP_ALIVE_URL;
+    const prevWebBase = process.env.WEB_BASE_URL;
+    const prevInterval = process.env.KEEP_ALIVE_INTERVAL_MINUTES;
+    try {
+      delete process.env.KEEP_ALIVE_URL;
+      delete process.env.KEEP_ALIVE_INTERVAL_MINUTES;
+      process.env.WEB_BASE_URL = 'https://cardoso-bots.onrender.com/';
+      const derived = loadBotConfig();
+      expect(derived.keepAliveUrl).toBe('https://cardoso-bots.onrender.com/api/health');
+      expect(derived.keepAliveIntervalMs).toBe(5 * 60 * 1000);
+
+      // Local HTTP URL is safely ignored
+      process.env.WEB_BASE_URL = 'http://127.0.0.1:5173';
+      const localCfg = loadBotConfig();
+      expect(localCfg.keepAliveUrl).toBe('');
+
+      // Explicit KEEP_ALIVE_URL overrides WEB_BASE_URL
+      process.env.KEEP_ALIVE_URL = 'https://my-app.onrender.com/api/health';
+      const explicit = loadBotConfig();
+      expect(explicit.keepAliveUrl).toBe('https://my-app.onrender.com/api/health');
+    } finally {
+      if (prevKeepAlive === undefined) delete process.env.KEEP_ALIVE_URL;
+      else process.env.KEEP_ALIVE_URL = prevKeepAlive;
+      if (prevWebBase === undefined) delete process.env.WEB_BASE_URL;
+      else process.env.WEB_BASE_URL = prevWebBase;
+      if (prevInterval === undefined) delete process.env.KEEP_ALIVE_INTERVAL_MINUTES;
+      else process.env.KEEP_ALIVE_INTERVAL_MINUTES = prevInterval;
+    }
   });
 });

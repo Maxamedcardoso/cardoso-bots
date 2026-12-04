@@ -884,7 +884,49 @@ export class CardosoBotEngine {
       },
     });
 
+    if (this.config.keepAliveUrl) {
+      const keepAliveTarget = this.config.keepAliveUrl;
+      const keepAliveMinutes = Math.round(this.config.keepAliveIntervalMs / 60_000);
+      this.jobScheduler.register({
+        name: 'web-api-keep-alive',
+        description: `Pings ${keepAliveTarget} every ${keepAliveMinutes} minute(s) to keep Web/API responsive`,
+        intervalMs: this.config.keepAliveIntervalMs,
+        handler: async () => {
+          try {
+            const res = await fetch(keepAliveTarget, {
+              method: 'GET',
+              headers: { 'User-Agent': 'CARDOSO-Bot-HealthCheck/1.0' },
+              signal: AbortSignal.timeout(10_000),
+            });
+            if (!res.ok) {
+              this.logger.warn('Web/API keep-alive health check returned non-OK status', {
+                url: keepAliveTarget,
+                status: res.status,
+              });
+            } else {
+              this.logger.debug('Web/API keep-alive health check succeeded', {
+                url: keepAliveTarget,
+                status: res.status,
+              });
+            }
+          } catch (error) {
+            this.logger.warn('Web/API keep-alive health check unreachable', {
+              url: keepAliveTarget,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        },
+      });
+      this.logger.info('Web/API keep-alive schedule enabled', {
+        url: keepAliveTarget,
+        intervalMinutes: keepAliveMinutes,
+      });
+    }
+
     this.jobScheduler.startAll(false);
+    if (this.config.keepAliveUrl) {
+      void this.jobScheduler.runNow('web-api-keep-alive').catch(() => undefined);
+    }
     await client.login(this.config.discordBotToken);
   }
 
