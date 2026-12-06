@@ -277,7 +277,19 @@ export function createAiModulePlugin(): BotModulePlugin {
         void event.sendTyping?.().catch(() => undefined);
 
         if (intent.mode === 'batuulo') {
-          // Hydrate persistent Batuulo memory from PostgreSQL/store if not cached in RAM yet
+          // Hydrate guild Batuulo profiles once after restart so duplicate first-name & cross-user uniqueness work immediately
+          if (!batuulo.hasHydratedGuild(event.guildId)) {
+            batuulo.markGuildHydrated(event.guildId);
+            const guildProfiles = await ctx.store
+              .listGuildBatuuloProfiles(event.guildId, 100)
+              .catch(() => []);
+            for (const p of guildProfiles) {
+              if (!batuulo.getProfile(p.guildId, p.userId)) {
+                batuulo.hydrateProfile(p);
+              }
+            }
+          }
+          // Fallback: hydrate specific user if not in top-100 guild batch
           if (!batuulo.getProfile(event.guildId, event.authorId)) {
             const persisted = await ctx.store
               .getBatuuloProfile(event.guildId, event.authorId)
@@ -302,8 +314,8 @@ export function createAiModulePlugin(): BotModulePlugin {
             systemPromptOverride: turn.systemPrompt,
             customHistory: turn.history,
             skipDefaultMemory: true,
-            temperature: 0.92,
-            maxTokens: 220,
+            temperature: 0.95,
+            maxTokens: 190,
             allowOllamaFallback,
           });
 

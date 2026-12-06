@@ -202,6 +202,8 @@ export interface BotConfigStore {
   // Persistent Batuulo Somali Persona Memory (survives restarts across PostgreSQL & local fallback)
   getBatuuloProfile(guildId: string, userId: string): Promise<BatuuloStoredProfile | null>;
 
+  listGuildBatuuloProfiles(guildId: string, limit?: number): Promise<BatuuloStoredProfile[]>;
+
   upsertBatuuloProfile(profile: BatuuloStoredProfile): Promise<BatuuloStoredProfile>;
 
   deleteBatuuloProfile(guildId: string, userId: string): Promise<void>;

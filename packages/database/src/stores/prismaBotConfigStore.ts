@@ -1099,7 +1099,32 @@ export class PrismaBotConfigStore implements BotConfigStore {
       where: { guildId_userId: { guildId, userId } },
     });
     if (!row) return null;
+    return this.toBatuuloStoredProfile(row);
+  }
 
+  async listGuildBatuuloProfiles(guildId: string, limit = 100): Promise<BatuuloStoredProfile[]> {
+    await this.ensureServerControlColumns();
+    const rows = await this.prisma.batuuloProfile.findMany({
+      where: { guildId },
+      orderBy: { updatedAt: 'desc' },
+      take: Math.max(1, Math.min(200, limit)),
+    });
+    return rows.map((row) => this.toBatuuloStoredProfile(row));
+  }
+
+  private toBatuuloStoredProfile(row: {
+    guildId: string;
+    userId: string;
+    discordName: string;
+    preferredName: string;
+    gender: string;
+    stage: string;
+    turnsCount: number;
+    lastFlavorIndex: number;
+    facts: unknown;
+    history: unknown;
+    updatedAt: Date;
+  }): BatuuloStoredProfile {
     const gender: BatuuloGenderKind =
       row.gender === 'male' || row.gender === 'female' ? row.gender : 'unknown';
     const stage: BatuuloStageKind =

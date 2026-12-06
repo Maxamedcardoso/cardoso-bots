@@ -816,6 +816,14 @@ export class FileBotConfigStore implements BotConfigStore {
     );
   }
 
+  async listGuildBatuuloProfiles(guildId: string, limit = 100): Promise<BatuuloStoredProfile[]> {
+    const data = await this.readData();
+    return data.batuuloProfiles
+      .filter((p) => p.guildId === guildId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, Math.max(1, Math.min(200, limit)));
+  }
+
   async upsertBatuuloProfile(profile: BatuuloStoredProfile): Promise<BatuuloStoredProfile> {
     return this.mutate((data) => {
       const normalized: BatuuloStoredProfile = {

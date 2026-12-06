@@ -265,7 +265,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     expect(turn1.profile.preferredName).toBe('Maxamed');
     expect(turn1.profile.gender).toBe('male');
     expect(turn1.systemPrompt).toContain('Ma is baran karnaa?');
-    expect(turn1.systemPrompt).toContain('GUY named "Maxamed"');
+    expect(turn1.systemPrompt).toContain('GUY — call him "Maxamed"');
     expect(turn1.nextStage).toBe('awaiting_intro_answer');
     batuulo.recordCompletedTurn({
       guildId: 'g-so',
@@ -285,7 +285,8 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     });
     expect(turn2.nextStage).toBe('declined_once');
     expect(turn2.systemPrompt).toContain('just said NO / Maya');
-    expect(turn2.systemPrompt).toContain('STRICT ANTI-REPETITION');
+    expect(turn2.systemPrompt).toContain('DO NOT repeat phrases');
+    expect(turn2.systemPrompt).toContain('CONVERSATION CONTINUITY');
     expect(turn2.history).toHaveLength(2);
     batuulo.recordCompletedTurn({
       guildId: 'g-so',
@@ -315,7 +316,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       message: 'Asc batuulo',
     });
     expect(girlTurn.profile.gender).toBe('female');
-    expect(girlTurn.systemPrompt).toContain('GIRL/WOMAN named "Hodan"');
+    expect(girlTurn.systemPrompt).toContain('GIRL/WOMAN — call her "Hodan"');
 
     // 5. CentralAiEngine honors systemPromptOverride + customHistory + skipDefaultMemory
     let seenSystemPrompt = '';
@@ -391,6 +392,50 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     expect(continuedTurn.closeness).toBe('deep_affection');
     expect(continuedTurn.systemPrompt).toContain('NEVER ask "Ma is baran karnaa?" again');
     expect(continuedTurn.systemPrompt).toContain('Location: Muqdisho');
-    expect(continuedTurn.systemPrompt).toContain('DEEP AFFECTION');
+    expect(continuedTurn.systemPrompt).toContain('DEEP ROMANTIC LOVE');
+    expect(continuedTurn.systemPrompt).toContain('CONVERSATION CONTINUITY');
+
+    // 7. Dynamic Discord name change -> immediately adopts the user's new Discord name
+    const renamedTurn = afterRestart.prepareTurn({
+      guildId: 'g-so',
+      userId: 'u-boy-1',
+      displayName: 'Liibaan Warsame',
+      username: 'liibaan_w',
+      message: 'Asc qalbi',
+    });
+    expect(renamedTurn.nameChanged).toBe(true);
+    expect(renamedTurn.profile.preferredName).toBe('Liibaan');
+    expect(renamedTurn.systemPrompt).toContain('NAME UPDATE');
+
+    // 8. Duplicate first-name collision in the same server -> calls the second person by their SECOND name (magaca ku xiga)
+    const dupManager = new BatuuloPersonaManager();
+    const guyA = dupManager.prepareTurn({
+      guildId: 'g-dup',
+      userId: 'u-m1',
+      displayName: 'Maxamed Cali',
+      username: 'maxamed_cali',
+      message: 'Asc batuulo',
+    });
+    expect(guyA.profile.preferredName).toBe('Maxamed');
+    dupManager.recordCompletedTurn({
+      guildId: 'g-dup',
+      userId: 'u-m1',
+      userMessage: 'Asc batuulo',
+      batuuloReply: 'Wcs Maxamed, nuurka indhahayga — ma is baran karnaa?',
+      nextStage: guyA.nextStage,
+    });
+
+    const guyB = dupManager.prepareTurn({
+      guildId: 'g-dup',
+      userId: 'u-m2',
+      displayName: 'Maxamed Faarax',
+      username: 'maxamed_faarax',
+      message: 'Asc batuulo',
+    });
+    expect(guyB.duplicateFirstName).toBe(true);
+    expect(guyB.profile.preferredName).toBe('Faarax');
+    expect(guyB.systemPrompt).toContain('DUPLICATE NAME IN SERVER');
+    expect(guyB.systemPrompt).toContain('CROSS-USER UNIQUENESS RULE');
+    expect(guyB.systemPrompt).toContain('nuurka indhahayga');
   });
 });
