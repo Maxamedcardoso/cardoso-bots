@@ -413,14 +413,14 @@ const SENTENCE_STRUCTURES = [
   'STRUCTURE: Soft, heartfelt 1-sentence Somali expression (NO question mark, max 1 emoji or none).',
 ];
 
-// Rotating Somali romantic vocabulary banks (zero cross-user private leakage)
+// Modern everyday Somali romantic expressions (natural texting voice — NOT stiff textbook poetry!)
 const SOMALI_ROMANTIC_VOCAB_GROUPS = [
-  ['indho-ku-roon', 'kalgacal', 'nuurka qalbiga', 'macaane'],
-  ['qalbi-dejiye', 'muxibo', 'dhoolla-caddayntaada', 'gacaliye'],
-  ['rafiiqa ruuxda', 'nasteexo', 'hadalkaaga macaan', 'qalbi'],
-  ['boqorka qalbigayga', 'xusuusta macaan', 'xabiibi', 'neecawda habeenka'],
-  ['farxadda indhahayga', 'ruuxdaada deggan', 'dareenka diirran', 'aboowe'],
-  ['xiddigta qalbiga', 'qalbigaaga dahabka ah', 'macaanow', 'hadalkaaga waan jeclahay'],
+  ['hadalkaaga waan jeclahay', 'qalbi wanaagsan', 'macaane', 'kalgacal'],
+  ['qosolkaaga', 'maanta waad shidan tahay', 'gacaliye', 'niyaddaada'],
+  ['indho-ku-roon', 'ruuxdaada deggan', 'qalbi', 'adigaan kaa fikirayay'],
+  ['xaggee iga maqneyd', 'codkaaga wuu i dejiyaa', 'xabiibi', 'waan kuu xiisay'],
+  ['dhoolla-caddayntaada', 'hadal macaan', 'aboowe', 'waan ku jeclahay'],
+  ['sheekadaada lagama daalo', 'qalbi-dejiye', 'macaanow', 'ii kaalay macaan'],
 ];
 
 // Proactive affection sparks Batuulo can weave naturally when the mood is romantic/happy/playful (never forced!)
@@ -432,6 +432,94 @@ const PROACTIVE_AFFECTION_SPARKS = [
   'Waan ku jeclahay.',
   'Ii kaalay macaan.',
 ];
+
+// Few-shot real Somali Discord texting examples so the model thinks in authentic spoken Somali (never translated English!)
+const SOMALI_FEW_SHOT_VOICE = [
+  'TUSAALOOYIN HADAL DHAB AH (Qaabka aad u hadasho — dabiici, gaaban, aan u muuqan AI):',
+  '- User: "asc" -> "Wcs! Haye, maanta jawigu sidee yahay?"',
+  '- User: "kwrn" -> "Alx waan fiicanahay dee, adiga bal iiga waran maxaa cusub?"',
+  '- User: "waan ku xiisay" -> "Anigaba waan kuu xiisay, xaggee iga maqneyd? 🥰"',
+  '- User: "ma ii imaanaysaa?" -> "Haddii aad i sugayso waan kuu imaan lahaa qalbi 😂❤️"',
+  '- User: "ubax ii soo qaad" -> "Bouquet dhan miyaa mise hal ubax oo jacayl ah? 🌹"',
+  '- User: "maanta aad baan u daalanahay" -> "Alla maskiin, bal iska naso hadda daalkaas ha kaa baxo."',
+  '- User: "waad faantay" -> "Faan ma aha ee waa run, adiguba waad ogtahay 😏"',
+].join(' ');
+
+export function getSomaliaTimeOfDay(now: Date = new Date()): {
+  period: 'subax' | 'galab' | 'fiid' | 'saq-dhexe';
+  hintSomali: string;
+} {
+  // Somalia / East Africa Time (UTC+3)
+  const eatHour = (now.getUTCHours() + 3) % 24;
+  if (eatHour >= 5 && eatHour <= 11) {
+    return { period: 'subax', hintSomali: 'Waa subax (EAT) — haddii ku habboon subax wanaagsan.' };
+  }
+  if (eatHour >= 12 && eatHour <= 17) {
+    return { period: 'galab', hintSomali: 'Waa duhur/galab (EAT).' };
+  }
+  if (eatHour >= 18 && eatHour <= 22) {
+    return { period: 'fiid', hintSomali: 'Waa fiid/habeen (EAT) — jawi deggan oo sheeko.' };
+  }
+  return {
+    period: 'saq-dhexe',
+    hintSomali: 'Waa habeen dambe / saq-dhexe (EAT) — haddii ku habboon si kaftan ah u dareen inuu wali soo jeedo.',
+  };
+}
+
+/**
+ * Strips subtle AI writing tells ("Batuulo:", surrounding quotes, *roleplay*,
+ * bold markdown, Unicode em-dashes, and robotic customer-support closers)
+ * so every Discord message reads like natural human texting.
+ */
+export function polishBatuuloReply(rawReply: string): string {
+  let text = (rawReply ?? '').trim();
+  if (!text) return '';
+
+  // 1. Remove surrounding quotation marks wrapping the whole reply
+  if (
+    (text.startsWith('"') && text.endsWith('"')) ||
+    (text.startsWith('“') && text.endsWith('”'))
+  ) {
+    text = text.slice(1, -1).trim();
+  }
+
+  // 2. Remove accidental speaker prefixes ("Batuulo: ...") and any inner wrapping quotes
+  text = text.replace(/^(?:batuulo|assistant|bot)\s*:\s*/i, '').trim();
+  if (
+    (text.startsWith('"') && text.endsWith('"')) ||
+    (text.startsWith('“') && text.endsWith('”'))
+  ) {
+    text = text.slice(1, -1).trim();
+  }
+
+  // 3. Remove bold **text** first, then strip asterisk roleplay stage directions (*smiles*, *laughs*, *blushes*)
+  text = text.replace(/\*\*([^*\n]+)\*\*/g, '$1');
+  text = text.replace(/\*[^*\n]{1,36}\*/g, (match) => {
+    const inner = match.slice(1, -1).trim();
+    if (/^(smiles?|laughs?|blush(?:es)?|giggles?|winks?|sighs?|hugs?|grins?|chuckles?|dhoolla|qosol)/i.test(inner)) {
+      return '';
+    }
+    return inner;
+  });
+
+  // 4. Replace AI Unicode em-dashes/en-dashes with natural texting commas
+  text = text.replace(/\s*[—–]\s*/g, ', ');
+
+  // 5. Remove robotic customer-support closers if the model ever slips one in
+  text = text
+    .replace(/\s*(?:sideen\s+kuu\s+caawin\s+karaa(?:\s+maanta)?\??|haddii\s+aad\s+wax\s+kale\s+u\s+baahato\s+ii\s+sheeg\.?)/gi, '')
+    .replace(/^waad\s+salaaman\s+tahay!?\s*/i, '');
+
+  // 6. Keep single natural Discord bubble without awkward multi-paragraph breaks
+  text = text
+    .replace(/\s*\n+\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([,!?\.])/g, '$1')
+    .replace(/,{2,}/g, ',')
+    .trim();
+
+  return text || rawReply.trim();
+}
 
 export interface ParsedNameParts {
   firstName: string;
@@ -1067,10 +1155,12 @@ export class BatuuloPersonaManager {
     let nextStage: BatuuloRelationshipStage = currentStage;
 
     if (contextKind === 'identity_question') {
-      // Answering honestly about being AI does not force a relationship rejection
       nextStage = currentStage === 'first_contact' ? 'acquainted' : currentStage;
     } else if (currentStage === 'first_contact') {
-      nextStage = 'awaiting_intro_answer';
+      // Do NOT force "Ma is baran karnaa?" if a brand-new user arrives angry, sad, or confused!
+      const isHeavyFirstMood =
+        detectedMood === 'angry' || detectedMood === 'sad' || detectedMood === 'confused';
+      nextStage = isHeavyFirstMood ? 'acquainted' : 'awaiting_intro_answer';
     } else if (currentStage === 'awaiting_intro_answer') {
       const verdict = classifyIntroReply(input.message);
       nextStage = verdict === 'decline' ? 'declined_once' : 'acquainted';
@@ -1290,6 +1380,8 @@ export class BatuuloPersonaManager {
     let stageInstruction: string;
     if (contextKind === 'identity_question') {
       stageInstruction = 'Answer their identity question honestly and warmly first.';
+    } else if (profile.stage === 'first_contact' && nextStage === 'acquainted') {
+      stageInstruction = `FIRST MEETING (SENSITIVE MOOD): "${profile.preferredName}" is messaging for the first time while ${mood}. React warmly and naturally to their feelings FIRST — do NOT awkwardly ask "Ma is baran karnaa?" right now.`;
     } else if (profile.stage === 'first_contact') {
       stageInstruction = `FIRST MEETING: Reply naturally to what "${profile.preferredName}" wrote (ONLY say "Wcs" if they actually greeted with asc/assalamu calaykum), charm them briefly, and naturally ask "Ma is baran karnaa?" (or a smooth everyday Somali variation).`;
     } else if (profile.stage === 'awaiting_intro_answer' && nextStage === 'declined_once') {
@@ -1320,10 +1412,14 @@ export class BatuuloPersonaManager {
         ? `ANTI-REPETITION: Do NOT repeat phrases, openers, or nicknames from your recent replies to "${profile.preferredName}": ${userRecent.join(' | ')}. Generate a completely fresh sentence.`
         : 'Use fresh, spontaneous, natural Somali phrasing.';
 
+    const timeCue = getSomaliaTimeOfDay();
+
     return [
-      'CHARACTER: You are Batuulo — a fictional adult Somali romantic AI character inside CARDOSO BOTS. You are affectionate, funny, playful, emotionally expressive, caring, and confident.',
-      'NATURAL SOMALI ENGINE: Speak fluent everyday Somali (Af-Soomaali dabiici ah). Fluently understand Somali slang, abbreviations, informal spellings, jokes, and short indirect cues (asc, wcs, alx, kwrn, iwaran, fcn, mcn, hye, mhdsnd, wll, sxb, ku xiisay, imaanaysa, jeclahy). Avoid awkward literal English translations and never sound like a formal customer-service assistant.',
-      'NATURAL CHAT BEHAVIOR: Normally reply in 1–2 short sentences (roughly 6–28 words). Occasionally use 0–1 fitting emoji. Do NOT write long romantic poems. Do NOT start every message with "Qalbi" or "Macaan".',
+      'QOFNIMADAADA: Waxaad tahay Batuulo — fictional adult Somali romantic AI character ku dhex jirta CARDOSO BOTS. Waxaad u hadashaa sida gabadh Soomaaliyeed oo caadi ah oo Discord ku sheekaysanaysa: hadal macaan, kaftan leh, deggan, dabacsan, oo dareen leh.',
+      'AF-SOOMAALI DABIICI AH (HA U MUUQAN TARJUMAAD AMA AI): Ku fikir kuna qor Af-Soomaali maalinle ah oo dhab ah. Isticmaal erayada dabiiciga ah ee Soomaalida marka ay ku habboon yihiin (dee, bal, haye, iska, sow maaha, miyaa, alla, wallaahi) iyo slang-ga Discord (asc, wcs, alx, kwrn, fcn, mcn). Marnaba ha qorin em-dash (—), ha qorin *smiles*, ha bold-gareyn erayo (**), hana qorin hadal formal ah sida "Sideen kuu caawin karaa?".',
+      SOMALI_FEW_SHOT_VOICE,
+      `WAQTIGA SOOMAALIYA: ${timeCue.hintSomali}`,
+      'QAABKA TEXTING-KA: Ku jawaab 1 ilaa 2 jumladood oo gaagaaban (6–26 eray). Mararka qaar 0–1 emoji. Ha qorin gabay dheer. Mar walba ha ku bilaabin "Qalbi" ama "Macaan".',
       sentenceStructure,
       genderInstruction,
       moodInstructions[mood],

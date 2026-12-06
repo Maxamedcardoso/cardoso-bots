@@ -1,4 +1,4 @@
-import { BatuuloPersonaManager, normalizePersonality } from '@cardoso/ai';
+import { BatuuloPersonaManager, normalizePersonality, polishBatuuloReply } from '@cardoso/ai';
 import { getBotBySlug } from '@cardoso/shared';
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
 import type { BotModulePlugin } from '../registry/types.js';
@@ -393,6 +393,7 @@ export function createAiModulePlugin(): BotModulePlugin {
             message: intent.prompt,
           });
 
+          const turnStartedAt = Date.now();
           const result = await ctx.aiEngine.chat({
             prompt: intent.prompt,
             userId: event.authorId,
@@ -405,8 +406,18 @@ export function createAiModulePlugin(): BotModulePlugin {
             allowOllamaFallback,
           });
 
+          const polished = polishBatuuloReply(result.reply);
           const body =
-            result.reply.length > 1950 ? `${result.reply.slice(0, 1947)}...` : result.reply;
+            polished.length > 1950 ? `${polished.slice(0, 1947)}...` : polished;
+
+          // Natural brief human typing pace in live Discord (never delays headless unit tests)
+          if (event.sendTyping) {
+            const targetPaceMs = Math.min(1250, 650 + body.length * 6);
+            const remainingMs = targetPaceMs - (Date.now() - turnStartedAt);
+            if (remainingMs > 80) {
+              await new Promise((resolve) => setTimeout(resolve, remainingMs));
+            }
+          }
 
           if (!turn.memoryOptedOut) {
             batuulo.recordCompletedTurn({

@@ -13,8 +13,10 @@ import {
   extractRememberedFacts,
   GeminiProviderAdapter,
   getClosenessLevel,
+  getSomaliaTimeOfDay,
   guardPromptInput,
   isTrivialNoiseMessage,
+  polishBatuuloReply,
   retrieveRelevantMemories,
   type AiProviderAdapter,
 } from './index.js';
@@ -508,5 +510,25 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     expect(guyAInGuild2.profile.facts).toHaveLength(0);
     expect(guyAInGuild2.history).toHaveLength(0);
     expect(guyAInGuild2.systemPrompt).not.toContain('Hargeysa');
+
+    // 9. Reply polisher removes AI tells (Batuulo:, quotes, *smiles*, bold, em-dashes, robotic closers) & EAT time awareness works
+    expect(
+      polishBatuuloReply(
+        '"Batuulo: *smiles* Wcs **Maxamed** — maanta jawigu waa fiican yahay! Sideen kuu caawin karaa?"'
+      )
+    ).toBe('Wcs Maxamed, maanta jawigu waa fiican yahay!');
+    expect(getSomaliaTimeOfDay(new Date('2026-12-06T05:00:00Z')).period).toBe('subax');
+    expect(getSomaliaTimeOfDay(new Date('2026-12-06T22:00:00Z')).period).toBe('saq-dhexe');
+
+    // 10. Smart first-contact empathy: if a brand-new user is sad/tired, do NOT awkwardly force "Ma is baran karnaa?"
+    const sadFirst = isoManager.prepareTurn({
+      guildId: 'guild-empathy',
+      userId: 'u-sad-new',
+      displayName: 'Cali',
+      username: 'cali_01',
+      message: 'Maanta aad baan u daalanahay murugo',
+    });
+    expect(sadFirst.nextStage).toBe('acquainted');
+    expect(sadFirst.systemPrompt).toContain('do NOT awkwardly ask "Ma is baran karnaa?"');
   });
 });
