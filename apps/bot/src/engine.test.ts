@@ -1120,5 +1120,13 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
       },
     });
     expect(reply2.length).toBeGreaterThan(0);
+
+    // Verify Batuulo persisted the user's relationship state & conversation history in the store
+    const storedBatuulo = await store.getBatuuloProfile(guildId, 'u-faarax');
+    expect(storedBatuulo).not.toBeNull();
+    expect(storedBatuulo?.preferredName).toBe('Faarax');
+    expect(storedBatuulo?.gender).toBe('male');
+    expect(storedBatuulo?.stage).toBe('acquainted');
+    expect(storedBatuulo?.history).toHaveLength(4);
   });
 });

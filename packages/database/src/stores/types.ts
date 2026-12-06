@@ -1,5 +1,6 @@
 import {
   CARDOSO_BOTS,
+  type BatuuloStoredProfile,
   type BotConfigValues,
   type BotDefinition,
   type ServerBotModuleState,
@@ -197,6 +198,13 @@ export interface BotConfigStore {
     rating: number;
     comment?: string | null;
   }): Promise<TicketRecordSummary | null>;
+
+  // Persistent Batuulo Somali Persona Memory (survives restarts across PostgreSQL & local fallback)
+  getBatuuloProfile(guildId: string, userId: string): Promise<BatuuloStoredProfile | null>;
+
+  upsertBatuuloProfile(profile: BatuuloStoredProfile): Promise<BatuuloStoredProfile>;
+
+  deleteBatuuloProfile(guildId: string, userId: string): Promise<void>;
 }
 
 export function getDefaultBotConfig(bot: BotDefinition): BotConfigValues {

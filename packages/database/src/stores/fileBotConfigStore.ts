@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   CARDOSO_BOTS,
+  type BatuuloStoredProfile,
   type BotConfigValues,
   type ServerBotModuleState,
   type StorageEngineKind,
@@ -27,12 +28,14 @@ interface FileBotStoreData {
   servers: ServerPresenceRecord[];
   modules: StoredBotModuleConfig[];
   tickets: TicketRecordSummary[];
+  batuuloProfiles: BatuuloStoredProfile[];
 }
 
 const EMPTY_DATA: FileBotStoreData = {
   servers: [],
   modules: [],
   tickets: [],
+  batuuloProfiles: [],
 };
 
 /**
@@ -56,6 +59,7 @@ export class FileBotConfigStore implements BotConfigStore {
         servers: Array.isArray(parsed.servers) ? parsed.servers : [],
         modules: Array.isArray(parsed.modules) ? parsed.modules : [],
         tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [],
+        batuuloProfiles: Array.isArray(parsed.batuuloProfiles) ? parsed.batuuloProfiles : [],
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -802,6 +806,45 @@ export class FileBotConfigStore implements BotConfigStore {
         detail: `Rated ${ticket.feedbackRating}/5 stars`,
       });
       return ticket;
+    });
+  }
+
+  async getBatuuloProfile(guildId: string, userId: string): Promise<BatuuloStoredProfile | null> {
+    const data = await this.readData();
+    return (
+      data.batuuloProfiles.find((p) => p.guildId === guildId && p.userId === userId) ?? null
+    );
+  }
+
+  async upsertBatuuloProfile(profile: BatuuloStoredProfile): Promise<BatuuloStoredProfile> {
+    return this.mutate((data) => {
+      const normalized: BatuuloStoredProfile = {
+        ...profile,
+        facts: Array.isArray(profile.facts) ? profile.facts.slice(-10) : [],
+        history: Array.isArray(profile.history) ? profile.history.slice(-20) : [],
+        updatedAt: profile.updatedAt || new Date().toISOString(),
+      };
+      const idx = data.batuuloProfiles.findIndex(
+        (p) => p.guildId === normalized.guildId && p.userId === normalized.userId
+      );
+      if (idx >= 0) {
+        data.batuuloProfiles[idx] = normalized;
+      } else {
+        data.batuuloProfiles.push(normalized);
+        if (data.batuuloProfiles.length > 1000) {
+          data.batuuloProfiles.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+          data.batuuloProfiles.splice(0, data.batuuloProfiles.length - 1000);
+        }
+      }
+      return normalized;
+    });
+  }
+
+  async deleteBatuuloProfile(guildId: string, userId: string): Promise<void> {
+    await this.mutate((data) => {
+      data.batuuloProfiles = data.batuuloProfiles.filter(
+        (p) => !(p.guildId === guildId && p.userId === userId)
+      );
     });
   }
 }

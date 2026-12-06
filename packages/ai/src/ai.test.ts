@@ -7,8 +7,11 @@ import {
   cleanDiscordDisplayName,
   detectBatuuloUserGender,
   detectLanguage,
+  detectUserMood,
   extractIntroducedName,
+  extractRememberedFacts,
   GeminiProviderAdapter,
+  getClosenessLevel,
   guardPromptInput,
   type AiProviderAdapter,
 } from './index.js';
@@ -301,7 +304,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       message: 'Haa haye aan is baranno',
     });
     expect(turn3.nextStage).toBe('acquainted');
-    expect(turn3.systemPrompt).toContain('warmed up and changed their mind');
+    expect(turn3.systemPrompt).toContain('softened and changed their mind');
 
     // 4. Female user -> sisterly warm tone (not boy-flirting)
     const girlTurn = batuulo.prepareTurn({
@@ -350,8 +353,44 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       temperature: 0.92,
       maxTokens: 220,
     });
-    expect(seenSystemPrompt).toContain('You are Batuulo');
+    expect(seenSystemPrompt).toContain('Waxaad tahay Batuulo');
     expect(seenTemp).toBe(0.92);
     expect(chatRes.reply).toContain('Maxamed');
+
+    // 6. Emotional intelligence, personal fact memory & restart persistence (NEVER restarts intro!)
+    expect(detectUserMood('Maanta aad baan u daalanahay shaqo badan')).toBe('tired_stressed');
+    expect(detectUserMood('Waan kuu xiisay gacaliso')).toBe('missing_affection');
+    expect(detectUserMood('Murugo iyo cidlo ayaan dareemayaa')).toBe('sad_down');
+    expect(getClosenessLevel(12)).toBe('deep_affection');
+
+    const extracted = extractRememberedFacts('Waxaan joogaa Muqdisho, waxaan bartaa software');
+    expect(extracted).toContain('Location: Muqdisho');
+    expect(extracted).toContain('Work/Study: software');
+
+    batuulo.recordCompletedTurn({
+      guildId: 'g-so',
+      userId: 'u-boy-1',
+      userMessage: 'Haa haye aan is baranno, waxaan joogaa Muqdisho',
+      batuuloReply: 'Aad baan u farxay Maxamed, Muqdisho iyo adiguba waad qurux badan tihiin.',
+      nextStage: 'acquainted',
+    });
+    const exported = batuulo.exportProfile('g-so', 'u-boy-1')!;
+    expect(exported.stage).toBe('acquainted');
+
+    // Simulate brand-new Batuulo manager after KataBump restart -> hydrates & NEVER restarts intro!
+    const afterRestart = new BatuuloPersonaManager();
+    afterRestart.hydrateProfile({ ...exported, facts: ['Location: Muqdisho'], turnsCount: 12 });
+    const continuedTurn = afterRestart.prepareTurn({
+      guildId: 'g-so',
+      userId: 'u-boy-1',
+      displayName: '🔥 Maxamed_252',
+      username: 'maxamed252',
+      message: 'Maanta aad baan u daalanahay qalbi',
+    });
+    expect(continuedTurn.detectedMood).toBe('tired_stressed');
+    expect(continuedTurn.closeness).toBe('deep_affection');
+    expect(continuedTurn.systemPrompt).toContain('NEVER ask "Ma is baran karnaa?" again');
+    expect(continuedTurn.systemPrompt).toContain('Location: Muqdisho');
+    expect(continuedTurn.systemPrompt).toContain('DEEP AFFECTION');
   });
 });

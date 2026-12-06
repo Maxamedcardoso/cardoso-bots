@@ -338,3 +338,22 @@ model SupportInquiry {
   message     String
   receivedAt  DateTime @default(now())
 }
+
+// 8. Persistent Per-User Memory for Batuulo Somali Persona (isolated per guild + user)
+model BatuuloProfile {
+  id              String   @id @default(cuid())
+  guildId         String
+  userId          String
+  discordName     String
+  preferredName   String
+  gender          String   @default("unknown")
+  stage           String   @default("first_contact")
+  turnsCount      Int      @default(0)
+  lastFlavorIndex Int      @default(-1)
+  facts           Json     @default("[]")
+  history         Json     @default("[]")
+  updatedAt       DateTime @updatedAt
+
+  @@unique([guildId, userId])
+  @@index([guildId, updatedAt])
+}

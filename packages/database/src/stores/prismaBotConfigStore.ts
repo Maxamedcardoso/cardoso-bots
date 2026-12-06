@@ -2,6 +2,10 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   CARDOSO_BOTS,
   type AdminSupportInquiryItem,
+  type BatuuloGenderKind,
+  type BatuuloStageKind,
+  type BatuuloStoredMessage,
+  type BatuuloStoredProfile,
   type BotConfigValues,
   type ServerBotModuleState,
   type StorageEngineKind,
@@ -70,6 +74,9 @@ export class PrismaBotConfigStore implements BotConfigStore {
           'ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "inactivityRemindedAt" TIMESTAMP(3)',
           'ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP',
           'CREATE INDEX IF NOT EXISTS "SupportTicket_guildId_channelId_idx" ON "SupportTicket"("guildId", "channelId")',
+          'CREATE TABLE IF NOT EXISTS "BatuuloProfile" ("id" TEXT NOT NULL, "guildId" TEXT NOT NULL, "userId" TEXT NOT NULL, "discordName" TEXT NOT NULL, "preferredName" TEXT NOT NULL, "gender" TEXT NOT NULL DEFAULT \'unknown\', "stage" TEXT NOT NULL DEFAULT \'first_contact\', "turnsCount" INTEGER NOT NULL DEFAULT 0, "lastFlavorIndex" INTEGER NOT NULL DEFAULT -1, "facts" JSONB NOT NULL DEFAULT \'[]\'::jsonb, "history" JSONB NOT NULL DEFAULT \'[]\'::jsonb, "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT "BatuuloProfile_pkey" PRIMARY KEY ("id"))',
+          'CREATE UNIQUE INDEX IF NOT EXISTS "BatuuloProfile_guildId_userId_key" ON "BatuuloProfile"("guildId", "userId")',
+          'CREATE INDEX IF NOT EXISTS "BatuuloProfile_guildId_updatedAt_idx" ON "BatuuloProfile"("guildId", "updatedAt")',
         ];
         // Add PENDING enum value idempotently for PostgreSQL databases created before PENDING existed
         await this.prisma
@@ -1084,5 +1091,106 @@ export class PrismaBotConfigStore implements BotConfigStore {
       },
     });
     return this.toTicketRecord(updated);
+  }
+
+  async getBatuuloProfile(guildId: string, userId: string): Promise<BatuuloStoredProfile | null> {
+    await this.ensureServerControlColumns();
+    const row = await this.prisma.batuuloProfile.findUnique({
+      where: { guildId_userId: { guildId, userId } },
+    });
+    if (!row) return null;
+
+    const gender: BatuuloGenderKind =
+      row.gender === 'male' || row.gender === 'female' ? row.gender : 'unknown';
+    const stage: BatuuloStageKind =
+      row.stage === 'awaiting_intro_answer' ||
+      row.stage === 'declined_once' ||
+      row.stage === 'declined_firmly' ||
+      row.stage === 'acquainted'
+        ? row.stage
+        : 'first_contact';
+
+    const facts = Array.isArray(row.facts)
+      ? (row.facts as unknown[]).filter((f): f is string => typeof f === 'string')
+      : [];
+    const history = Array.isArray(row.history)
+      ? (row.history as unknown[]).filter(
+          (m): m is BatuuloStoredMessage =>
+            Boolean(m) &&
+            typeof m === 'object' &&
+            ((m as BatuuloStoredMessage).role === 'user' ||
+              (m as BatuuloStoredMessage).role === 'assistant') &&
+            typeof (m as BatuuloStoredMessage).content === 'string'
+        )
+      : [];
+
+    return {
+      guildId: row.guildId,
+      userId: row.userId,
+      discordName: row.discordName,
+      preferredName: row.preferredName,
+      gender,
+      stage,
+      turnsCount: row.turnsCount,
+      lastFlavorIndex: row.lastFlavorIndex,
+      facts,
+      history,
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async upsertBatuuloProfile(profile: BatuuloStoredProfile): Promise<BatuuloStoredProfile> {
+    await this.ensureServerControlColumns();
+    const facts = Array.isArray(profile.facts) ? profile.facts.slice(-10) : [];
+    const history = Array.isArray(profile.history) ? profile.history.slice(-20) : [];
+
+    const row = await this.prisma.batuuloProfile.upsert({
+      where: { guildId_userId: { guildId: profile.guildId, userId: profile.userId } },
+      update: {
+        discordName: profile.discordName.slice(0, 60),
+        preferredName: profile.preferredName.slice(0, 60),
+        gender: profile.gender,
+        stage: profile.stage,
+        turnsCount: profile.turnsCount,
+        lastFlavorIndex: profile.lastFlavorIndex,
+        facts: facts as unknown as Prisma.InputJsonValue,
+        history: history as unknown as Prisma.InputJsonValue,
+      },
+      create: {
+        guildId: profile.guildId,
+        userId: profile.userId,
+        discordName: profile.discordName.slice(0, 60),
+        preferredName: profile.preferredName.slice(0, 60),
+        gender: profile.gender,
+        stage: profile.stage,
+        turnsCount: profile.turnsCount,
+        lastFlavorIndex: profile.lastFlavorIndex,
+        facts: facts as unknown as Prisma.InputJsonValue,
+        history: history as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    return {
+      guildId: row.guildId,
+      userId: row.userId,
+      discordName: row.discordName,
+      preferredName: row.preferredName,
+      gender: profile.gender,
+      stage: profile.stage,
+      turnsCount: row.turnsCount,
+      lastFlavorIndex: row.lastFlavorIndex,
+      facts,
+      history,
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async deleteBatuuloProfile(guildId: string, userId: string): Promise<void> {
+    await this.ensureServerControlColumns();
+    await this.prisma.batuuloProfile
+      .delete({
+        where: { guildId_userId: { guildId, userId } },
+      })
+      .catch(() => undefined);
   }
 }

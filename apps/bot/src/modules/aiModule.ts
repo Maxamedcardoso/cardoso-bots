@@ -216,6 +216,7 @@ export function createAiModulePlugin(): BotModulePlugin {
         if (action === 'opt-out') {
           ctx.aiEngine.memory.setOptIn(guildId, interaction.userId, false);
           batuulo.clearUser(guildId, interaction.userId);
+          await ctx.store.deleteBatuuloProfile(guildId, interaction.userId).catch(() => undefined);
           await interaction.reply({
             content:
               'Conversation memory (including your Batuulo chat history) is now **DISABLED** and erased.',
@@ -226,6 +227,7 @@ export function createAiModulePlugin(): BotModulePlugin {
         if (action === 'clear') {
           ctx.aiEngine.memory.clear(guildId, interaction.userId);
           batuulo.clearUser(guildId, interaction.userId);
+          await ctx.store.deleteBatuuloProfile(guildId, interaction.userId).catch(() => undefined);
           await interaction.reply({
             content:
               'Your conversation history (Cardoso AI & Batuulo) in this server has been cleared.',
@@ -234,7 +236,15 @@ export function createAiModulePlugin(): BotModulePlugin {
           return;
         }
         const status = ctx.aiEngine.memory.getStatus(guildId, interaction.userId);
-        const batuuloProfile = batuulo.getProfile(guildId, interaction.userId);
+        let batuuloProfile = batuulo.getProfile(guildId, interaction.userId);
+        if (!batuuloProfile) {
+          const persisted = await ctx.store
+            .getBatuuloProfile(guildId, interaction.userId)
+            .catch(() => null);
+          if (persisted) {
+            batuuloProfile = batuulo.hydrateProfile(persisted);
+          }
+        }
         await interaction.reply({
           content: [
             `Your AI Memory Status: **${status.optIn ? 'OPTED IN' : 'DISABLED (Default)'}** · Stored turns: **${status.storedTurns}**`,
@@ -267,6 +277,16 @@ export function createAiModulePlugin(): BotModulePlugin {
         void event.sendTyping?.().catch(() => undefined);
 
         if (intent.mode === 'batuulo') {
+          // Hydrate persistent Batuulo memory from PostgreSQL/store if not cached in RAM yet
+          if (!batuulo.getProfile(event.guildId, event.authorId)) {
+            const persisted = await ctx.store
+              .getBatuuloProfile(event.guildId, event.authorId)
+              .catch(() => null);
+            if (persisted) {
+              batuulo.hydrateProfile(persisted);
+            }
+          }
+
           const turn = batuulo.prepareTurn({
             guildId: event.guildId,
             userId: event.authorId,
@@ -297,6 +317,11 @@ export function createAiModulePlugin(): BotModulePlugin {
             batuuloReply: body,
             nextStage: turn.nextStage,
           });
+
+          const exported = batuulo.exportProfile(event.guildId, event.authorId);
+          if (exported) {
+            await ctx.store.upsertBatuuloProfile(exported).catch(() => undefined);
+          }
 
           if (event.replyToMessage) {
             const sentId = await event.replyToMessage(body);

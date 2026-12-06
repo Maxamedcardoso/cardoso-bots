@@ -633,3 +633,31 @@ export interface AdminLogsResponse {
   supportInquiries: AdminSupportInquiryItem[];
   timestamp: string;
 }
+
+export type BatuuloGenderKind = 'male' | 'female' | 'unknown';
+
+export type BatuuloStageKind =
+  | 'first_contact'
+  | 'awaiting_intro_answer'
+  | 'declined_once'
+  | 'declined_firmly'
+  | 'acquainted';
+
+export interface BatuuloStoredMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface BatuuloStoredProfile {
+  guildId: string;
+  userId: string;
+  discordName: string;
+  preferredName: string;
+  gender: BatuuloGenderKind;
+  stage: BatuuloStageKind;
+  turnsCount: number;
+  lastFlavorIndex: number;
+  facts: string[];
+  history: BatuuloStoredMessage[];
+  updatedAt: string;
+}

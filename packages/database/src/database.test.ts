@@ -449,5 +449,30 @@ describe('@cardoso/database Phase 3 core primitives', () => {
     const refreshed = await store.getSupportTicket('guild-tkt-v2', second.id);
     expect(refreshed?.firstResponseAt).not.toBeNull();
     expect((refreshed?.activityLog?.length ?? 0)).toBeGreaterThanOrEqual(5);
+
+    // Persistent Batuulo persona memory survives store reloads (KataBump restarts)
+    await store.upsertBatuuloProfile({
+      guildId: 'guild-tkt-v2',
+      userId: 'u-maxamed-1',
+      discordName: 'Maxamed',
+      preferredName: 'Maxamed',
+      gender: 'male',
+      stage: 'acquainted',
+      turnsCount: 5,
+      lastFlavorIndex: 2,
+      facts: ['Location: Muqdisho', 'Likes: qahwaha'],
+      history: [
+        { role: 'user', content: 'Asc batuulo' },
+        { role: 'assistant', content: 'Wcs Maxamed, maanta sidee tahay qalbi?' },
+      ],
+      updatedAt: new Date().toISOString(),
+    });
+    const reloadedStore = new FileBotConfigStore(tempDir);
+    const savedBatuulo = await reloadedStore.getBatuuloProfile('guild-tkt-v2', 'u-maxamed-1');
+    expect(savedBatuulo?.stage).toBe('acquainted');
+    expect(savedBatuulo?.facts).toContain('Location: Muqdisho');
+    expect(savedBatuulo?.history).toHaveLength(2);
+    await reloadedStore.deleteBatuuloProfile('guild-tkt-v2', 'u-maxamed-1');
+    expect(await reloadedStore.getBatuuloProfile('guild-tkt-v2', 'u-maxamed-1')).toBeNull();
   });
 });
