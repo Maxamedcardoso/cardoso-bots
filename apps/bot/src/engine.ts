@@ -621,19 +621,31 @@ export class CardosoBotEngine {
         const refMsg = await message.fetchReference().catch(() => null);
         repliedToBot = refMsg?.author.id === botUserId;
       }
-      const cleanContentWithoutBotMention = botUserId
+      let cleanContentWithoutBotMention = botUserId
         ? (message.content ?? '').replace(new RegExp(`<@!?${botUserId}>`, 'g'), '').trim()
         : (message.content ?? '').trim();
+      for (const role of message.mentions.roles.values()) {
+        if (/^b(?:aa|a)tuu?lo$/i.test(role.name.trim())) {
+          cleanContentWithoutBotMention = cleanContentWithoutBotMention
+            .replace(new RegExp(`<@&${role.id}>`, 'g'), '@batuulo')
+            .trim();
+        }
+      }
+
+      const authorDisplayName =
+        message.member?.displayName || message.author.globalName || message.author.username;
 
       await this.registry?.dispatchMessage({
         guildId: message.guildId,
         channelId: message.channelId,
         authorId: message.author.id,
         authorUsername: message.author.username,
+        authorDisplayName,
         authorIsBot: message.author.bot,
         content: message.content ?? '',
         botMentioned,
         repliedToBot,
+        repliedToMessageId: message.reference?.messageId ?? null,
         cleanContentWithoutBotMention,
         deleteMessage: async () => {
           if (message.deletable) {
@@ -642,11 +654,13 @@ export class CardosoBotEngine {
         },
         sendChannelNotice: async (text) => {
           if ('send' in sendableChannel) {
-            await sendableChannel.send(text);
+            const sent = await sendableChannel.send(text);
+            return sent.id;
           }
         },
         replyToMessage: async (text) => {
-          await message.reply({ content: text, allowedMentions: { repliedUser: false } });
+          const sent = await message.reply({ content: text, allowedMentions: { repliedUser: false } });
+          return sent.id;
         },
         sendRichReply: async (payload) => {
           const components = buildMessageComponents(payload);

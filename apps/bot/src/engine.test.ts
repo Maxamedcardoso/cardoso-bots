@@ -5,6 +5,7 @@ import { CentralAiEngine, type AiProviderAdapter } from '@cardoso/ai';
 import { createLogger, FileBotConfigStore, FileFeatureDataStore } from '@cardoso/database';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadBotConfig } from './config.js';
+import { extractNaturalChatIntent } from './modules/aiModule.js';
 import { createCatalogModulePlugins } from './modules/createDefaultModules.js';
 import {
   buildStaffNoteModal,
@@ -1055,5 +1056,69 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('evidence.png');
     expect(html).toContain(ticketId);
+  });
+
+  it('routes batuulo / @batuulo messages and direct replies to Batuulo persona with Discord display-name memory while preserving cardoso chat', async () => {
+    const guildId = 'guild-batuulo-chat';
+    await store.upsertGuildModule({
+      guildId,
+      botId: 'cardoso-ai',
+      enabled: true,
+      updatedByUserId: 'admin',
+    });
+
+    // Trigger parser checks
+    expect(extractNaturalChatIntent({ content: 'batuulo asc' })).toEqual({
+      mode: 'batuulo',
+      prompt: 'asc',
+    });
+    expect(extractNaturalChatIntent({ content: '@batuulo sidee tahay?' })).toEqual({
+      mode: 'batuulo',
+      prompt: 'sidee tahay?',
+    });
+    expect(extractNaturalChatIntent({ content: 'asc batuulo' })).toEqual({
+      mode: 'batuulo',
+      prompt: 'asc batuulo',
+    });
+    expect(extractNaturalChatIntent({ content: 'cardoso asc' })).toEqual({
+      mode: 'cardoso',
+      prompt: 'asc',
+    });
+
+    // End-to-end Batuulo turn 1 -> tracks message ID -> user replies directly to Batuulo message ID
+    let reply1 = '';
+    await registry.dispatchMessage({
+      guildId,
+      channelId: 'ch-chat',
+      authorId: 'u-faarax',
+      authorUsername: 'faarax_99',
+      authorDisplayName: 'Faarax',
+      authorIsBot: false,
+      content: '@batuulo asc',
+      replyToMessage: async (text) => {
+        reply1 = text;
+        return 'msg-batuulo-101';
+      },
+    });
+    expect(reply1.length).toBeGreaterThan(0);
+
+    // Direct reply to msg-batuulo-101 routes seamlessly back to Batuulo without typing "batuulo" again
+    let reply2 = '';
+    await registry.dispatchMessage({
+      guildId,
+      channelId: 'ch-chat',
+      authorId: 'u-faarax',
+      authorUsername: 'faarax_99',
+      authorDisplayName: 'Faarax',
+      authorIsBot: false,
+      content: 'Haa aan is baranno',
+      repliedToBot: true,
+      repliedToMessageId: 'msg-batuulo-101',
+      replyToMessage: async (text) => {
+        reply2 = text;
+        return 'msg-batuulo-102';
+      },
+    });
+    expect(reply2.length).toBeGreaterThan(0);
   });
 });

@@ -87,35 +87,50 @@ export class CentralAiEngine {
 
     const detectedLanguage = detectLanguage(guard.sanitizedPrompt);
     const personality = normalizePersonality(input.personality);
-    const baseSystemPrompt = buildSystemPrompt(personality, detectedLanguage);
+    const baseSystemPrompt =
+      input.systemPromptOverride ?? buildSystemPrompt(personality, detectedLanguage);
     const systemPrompt = input.extraSystemInstruction
       ? `${baseSystemPrompt} ${input.extraSystemInstruction}`
       : baseSystemPrompt;
 
     const guildScope = input.guildId ?? 'web-console';
-    const history: AiChatMessage[] = this.memory.getHistory(guildScope, input.userId);
+    const history: AiChatMessage[] =
+      input.customHistory !== undefined
+        ? [...input.customHistory]
+        : this.memory.getHistory(guildScope, input.userId);
     const messages: AiChatMessage[] = [
       ...history,
       { role: 'user', content: guard.sanitizedPrompt },
     ];
 
+    const resolvedTemperature =
+      typeof input.temperature === 'number'
+        ? input.temperature
+        : personality === 'coder'
+          ? 0.3
+          : 0.7;
+    const resolvedMaxTokens =
+      typeof input.maxTokens === 'number' ? Math.max(64, Math.min(1200, input.maxTokens)) : 600;
+
     const result = await this.executeWithFallback(
       {
         systemPrompt,
         messages,
-        maxTokens: 600,
-        temperature: personality === 'coder' ? 0.3 : 0.7,
+        maxTokens: resolvedMaxTokens,
+        temperature: resolvedTemperature,
       },
       input.allowOllamaFallback !== false
     );
 
-    this.memory.appendTurn(
-      guildScope,
-      input.userId,
-      guard.sanitizedPrompt,
-      result.text,
-      input.memoryRetentionDays ?? 7
-    );
+    if (!input.skipDefaultMemory) {
+      this.memory.appendTurn(
+        guildScope,
+        input.userId,
+        guard.sanitizedPrompt,
+        result.text,
+        input.memoryRetentionDays ?? 7
+      );
+    }
 
     return {
       reply: result.text,

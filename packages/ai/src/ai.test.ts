@@ -1,8 +1,13 @@
 import { createLogger } from '@cardoso/database';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  BatuuloPersonaManager,
   CentralAiEngine,
+  classifyIntroReply,
+  cleanDiscordDisplayName,
+  detectBatuuloUserGender,
   detectLanguage,
+  extractIntroducedName,
   GeminiProviderAdapter,
   guardPromptInput,
   type AiProviderAdapter,
@@ -228,5 +233,125 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     } finally {
       fallbackSpy.mockRestore();
     }
+  });
+
+  it('runs Batuulo Somali romantic persona with name memory, gender cues, Ma is baran karnaa flow, gentle persuasion, and anti-repetition', async () => {
+    expect(cleanDiscordDisplayName('👑 Maxamed_99')).toBe('Maxamed');
+    expect(extractIntroducedName('Magacaygu waa Guuleed')).toBe('Guuleed');
+    expect(extractIntroducedName('Waxaan ahay wiil fiican')).toBeNull();
+
+    expect(detectBatuuloUserGender({ displayName: 'Maxamed_01' })).toBe('male');
+    expect(detectBatuuloUserGender({ displayName: 'Cabdiraxmaan' })).toBe('male');
+    expect(detectBatuuloUserGender({ displayName: 'Xaliimo ✨' })).toBe('female');
+    expect(detectBatuuloUserGender({ displayName: 'Shadow99', message: 'Wiil baan ahay' })).toBe('male');
+    expect(detectBatuuloUserGender({ displayName: 'Sky77', message: 'Gabadh baan ahay' })).toBe('female');
+
+    expect(classifyIntroReply('Haa macaanto aan is baranno')).toBe('accept');
+    expect(classifyIntroReply('Maya ma rabo')).toBe('decline');
+
+    const batuulo = new BatuuloPersonaManager();
+
+    // 1. New male user -> first contact asks "Ma is baran karnaa?" using his Discord name
+    const turn1 = batuulo.prepareTurn({
+      guildId: 'g-so',
+      userId: 'u-boy-1',
+      displayName: '🔥 Maxamed_252',
+      username: 'maxamed252',
+      message: 'Asc',
+    });
+    expect(turn1.profile.preferredName).toBe('Maxamed');
+    expect(turn1.profile.gender).toBe('male');
+    expect(turn1.systemPrompt).toContain('Ma is baran karnaa?');
+    expect(turn1.systemPrompt).toContain('GUY named "Maxamed"');
+    expect(turn1.nextStage).toBe('awaiting_intro_answer');
+    batuulo.recordCompletedTurn({
+      guildId: 'g-so',
+      userId: 'u-boy-1',
+      userMessage: 'Asc',
+      batuuloReply: 'Wcs Maxamed, codkaagu waa qabow yahay — ma is baran karnaa?',
+      nextStage: turn1.nextStage,
+    });
+
+    // 2. First decline -> gentle, playful Somali persuasion
+    const turn2 = batuulo.prepareTurn({
+      guildId: 'g-so',
+      userId: 'u-boy-1',
+      displayName: '🔥 Maxamed_252',
+      username: 'maxamed252',
+      message: 'Maya ma rabo',
+    });
+    expect(turn2.nextStage).toBe('declined_once');
+    expect(turn2.systemPrompt).toContain('just said NO / Maya');
+    expect(turn2.systemPrompt).toContain('STRICT ANTI-REPETITION');
+    expect(turn2.history).toHaveLength(2);
+    batuulo.recordCompletedTurn({
+      guildId: 'g-so',
+      userId: 'u-boy-1',
+      userMessage: 'Maya ma rabo',
+      batuuloReply: 'Qalbiga ha adkayn dee Maxamed, hal sheeko oo macaan waxba kuuma dhimayso.',
+      nextStage: turn2.nextStage,
+    });
+
+    // 3. Warms up -> acquainted romantic flow & remembers introduced name if shared
+    const turn3 = batuulo.prepareTurn({
+      guildId: 'g-so',
+      userId: 'u-boy-1',
+      displayName: '🔥 Maxamed_252',
+      username: 'maxamed252',
+      message: 'Haa haye aan is baranno',
+    });
+    expect(turn3.nextStage).toBe('acquainted');
+    expect(turn3.systemPrompt).toContain('warmed up and changed their mind');
+
+    // 4. Female user -> sisterly warm tone (not boy-flirting)
+    const girlTurn = batuulo.prepareTurn({
+      guildId: 'g-so',
+      userId: 'u-girl-1',
+      displayName: 'Hodan',
+      username: 'hodan_so',
+      message: 'Asc batuulo',
+    });
+    expect(girlTurn.profile.gender).toBe('female');
+    expect(girlTurn.systemPrompt).toContain('GIRL/WOMAN named "Hodan"');
+
+    // 5. CentralAiEngine honors systemPromptOverride + customHistory + skipDefaultMemory
+    let seenSystemPrompt = '';
+    let seenTemp: number | undefined;
+    const provider: AiProviderAdapter = {
+      name: 'mock-batuulo',
+      kind: 'gemini-free',
+      model: 'gemini-2.5-flash',
+      isConfigured: () => true,
+      checkHealth: async () => ({
+        name: 'mock-batuulo',
+        kind: 'gemini-free',
+        model: 'gemini-2.5-flash',
+        configured: true,
+        reachable: true,
+        note: 'ok',
+      }),
+      generate: async (req) => {
+        seenSystemPrompt = req.systemPrompt;
+        seenTemp = req.temperature;
+        return { text: 'Wcs Maxamed, magacaagu waa qurux — ma is baran karnaa?' };
+      },
+    };
+    const engine = new CentralAiEngine({
+      providers: [provider],
+      logger: createLogger('batuulo-test', { minLevel: 'error' }),
+    });
+    const chatRes = await engine.chat({
+      prompt: 'Asc',
+      userId: 'u-boy-1',
+      guildId: 'g-so',
+      systemPromptOverride: turn1.systemPrompt,
+      customHistory: turn1.history,
+      skipDefaultMemory: true,
+      temperature: 0.92,
+      maxTokens: 220,
+    });
+    expect(seenSystemPrompt).toContain('You are Batuulo');
+    expect(seenTemp).toBe(0.92);
+    expect(chatRes.reply).toContain('Maxamed');
   });
 });

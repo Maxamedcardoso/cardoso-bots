@@ -37,6 +37,11 @@ export interface AiChatInput {
   allowOllamaFallback?: boolean;
   memoryRetentionDays?: number;
   extraSystemInstruction?: string;
+  systemPromptOverride?: string;
+  customHistory?: AiChatMessage[];
+  skipDefaultMemory?: boolean;
+  temperature?: number;
+  maxTokens?: number;
 }
 
 export interface AiChatOutput {

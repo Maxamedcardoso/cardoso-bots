@@ -2,6 +2,7 @@ export * from './types.js';
 export * from './language.js';
 export * from './guardrails.js';
 export * from './personalities.js';
+export * from './batuulo.js';
 export * from './memory.js';
 export * from './providers/geminiAdapter.js';
 export * from './providers/openaiCompatibleAdapter.js';

@@ -129,14 +129,16 @@ export interface GuildMessageEventLike {
   channelId: string;
   authorId: string;
   authorUsername: string;
+  authorDisplayName?: string;
   authorIsBot: boolean;
   content: string;
   botMentioned?: boolean;
   repliedToBot?: boolean;
+  repliedToMessageId?: string | null;
   cleanContentWithoutBotMention?: string;
   deleteMessage?: () => Promise<void>;
-  sendChannelNotice?: (text: string) => Promise<void>;
-  replyToMessage?: (text: string) => Promise<void>;
+  sendChannelNotice?: (text: string) => Promise<string | void>;
+  replyToMessage?: (text: string) => Promise<string | void>;
   sendRichReply?: (payload: CommandReplyPayload) => Promise<void>;
   sendTyping?: () => Promise<void>;
   playMusicInCurrentVoiceChannel?: (
