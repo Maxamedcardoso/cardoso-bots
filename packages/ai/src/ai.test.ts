@@ -1,6 +1,7 @@
 import { createLogger } from '@cardoso/database';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  analyzeConversationalContext,
   BatuuloPersonaManager,
   CentralAiEngine,
   classifyIntroReply,
@@ -13,6 +14,8 @@ import {
   GeminiProviderAdapter,
   getClosenessLevel,
   guardPromptInput,
+  isTrivialNoiseMessage,
+  retrieveRelevantMemories,
   type AiProviderAdapter,
 } from './index.js';
 
@@ -265,7 +268,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     expect(turn1.profile.preferredName).toBe('Maxamed');
     expect(turn1.profile.gender).toBe('male');
     expect(turn1.systemPrompt).toContain('Ma is baran karnaa?');
-    expect(turn1.systemPrompt).toContain('GUY — call him "Maxamed"');
+    expect(turn1.systemPrompt).toContain('Male ("Maxamed")');
     expect(turn1.nextStage).toBe('awaiting_intro_answer');
     batuulo.recordCompletedTurn({
       guildId: 'g-so',
@@ -275,7 +278,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       nextStage: turn1.nextStage,
     });
 
-    // 2. First decline -> gentle, playful Somali persuasion
+    // 2. First decline -> gentle, playful zero-pressure Somali humor
     const turn2 = batuulo.prepareTurn({
       guildId: 'g-so',
       userId: 'u-boy-1',
@@ -284,8 +287,8 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       message: 'Maya ma rabo',
     });
     expect(turn2.nextStage).toBe('declined_once');
-    expect(turn2.systemPrompt).toContain('just said NO / Maya');
-    expect(turn2.systemPrompt).toContain('DO NOT repeat phrases');
+    expect(turn2.systemPrompt).toContain('declined getting to know you');
+    expect(turn2.systemPrompt).toContain('ANTI-REPETITION');
     expect(turn2.systemPrompt).toContain('CONVERSATION CONTINUITY');
     expect(turn2.history).toHaveLength(2);
     batuulo.recordCompletedTurn({
@@ -296,7 +299,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       nextStage: turn2.nextStage,
     });
 
-    // 3. Warms up -> acquainted romantic flow & remembers introduced name if shared
+    // 3. Warms up -> acquainted flow
     const turn3 = batuulo.prepareTurn({
       guildId: 'g-so',
       userId: 'u-boy-1',
@@ -305,7 +308,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       message: 'Haa haye aan is baranno',
     });
     expect(turn3.nextStage).toBe('acquainted');
-    expect(turn3.systemPrompt).toContain('softened and changed their mind');
+    expect(turn3.systemPrompt).toContain('warmed up');
 
     // 4. Female user -> sisterly warm tone (not boy-flirting)
     const girlTurn = batuulo.prepareTurn({
@@ -316,20 +319,26 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       message: 'Asc batuulo',
     });
     expect(girlTurn.profile.gender).toBe('female');
-    expect(girlTurn.systemPrompt).toContain('GIRL/WOMAN — call her "Hodan"');
+    expect(girlTurn.systemPrompt).toContain('Female ("Hodan")');
 
-    // 5. CentralAiEngine honors systemPromptOverride + customHistory + skipDefaultMemory
+    // 5. CentralAiEngine online-to-local fallback for Batuulo (Gemini quota error -> Local Ollama!)
     let seenSystemPrompt = '';
     let seenTemp: number | undefined;
-    const provider: AiProviderAdapter = {
-      name: 'mock-batuulo',
+    const failingGemini = createMockProvider({
+      name: 'google-gemini-free',
       kind: 'gemini-free',
       model: 'gemini-2.5-flash',
+      failWith: 'Gemini free-tier quota exceeded (429)',
+    });
+    const localOllamaFallback: AiProviderAdapter = {
+      name: 'ollama-local',
+      kind: 'ollama-local',
+      model: 'qwen2.5:3b',
       isConfigured: () => true,
       checkHealth: async () => ({
-        name: 'mock-batuulo',
-        kind: 'gemini-free',
-        model: 'gemini-2.5-flash',
+        name: 'ollama-local',
+        kind: 'ollama-local',
+        model: 'qwen2.5:3b',
         configured: true,
         reachable: true,
         note: 'ok',
@@ -341,7 +350,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       },
     };
     const engine = new CentralAiEngine({
-      providers: [provider],
+      providers: [failingGemini, localOllamaFallback],
       logger: createLogger('batuulo-test', { minLevel: 'error' }),
     });
     const chatRes = await engine.chat({
@@ -351,22 +360,73 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       systemPromptOverride: turn1.systemPrompt,
       customHistory: turn1.history,
       skipDefaultMemory: true,
-      temperature: 0.92,
-      maxTokens: 220,
+      temperature: 0.9,
+      maxTokens: 190,
+      allowOllamaFallback: true,
     });
-    expect(seenSystemPrompt).toContain('Waxaad tahay Batuulo');
-    expect(seenTemp).toBe(0.92);
+    expect(seenSystemPrompt).toContain('fictional adult Somali romantic AI character');
+    expect(seenTemp).toBe(0.9);
+    expect(chatRes.providerKind).toBe('ollama-local');
+    expect(chatRes.usedFallback).toBe(true);
     expect(chatRes.reply).toContain('Maxamed');
 
-    // 6. Emotional intelligence, personal fact memory & restart persistence (NEVER restarts intro!)
-    expect(detectUserMood('Maanta aad baan u daalanahay shaqo badan')).toBe('tired_stressed');
-    expect(detectUserMood('Waan kuu xiisay gacaliso')).toBe('missing_affection');
-    expect(detectUserMood('Murugo iyo cidlo ayaan dareemayaa')).toBe('sad_down');
-    expect(getClosenessLevel(12)).toBe('deep_affection');
+    // 6. All 7 emotional moods + Context Awareness Engine + Honest AI Transparency + Selective Memory
+    expect(detectUserMood('Maanta aad baan u faraxsanahay alx')).toBe('happy');
+    expect(detectUserMood('Maanta aad baan u daalanahay murugo')).toBe('sad');
+    expect(detectUserMood('Waan ku xiisay gacaliso')).toBe('romantic');
+    expect(detectUserMood('Hahaha waad faantay 😂')).toBe('playful');
+    expect(detectUserMood('Waan xanaaqsanahay iga aamus')).toBe('angry');
+    expect(detectUserMood('Run ah talo i sii dhibaato ayaa i haysata')).toBe('serious');
+    expect(detectUserMood('Ma fahmin maxaad u jeeddaa?')).toBe('confused');
+
+    expect(analyzeConversationalContext('Ma ii imaanaysaa?', true)).toBe('romantic_request');
+    expect(analyzeConversationalContext('Ubax ii soo qaad', true)).toBe('romantic_request');
+    expect(analyzeConversationalContext('Waan ku xiisay', true)).toBe('affection_expression');
+    expect(analyzeConversationalContext('AI miyaad tahay mise qof dhab ah?', true)).toBe(
+      'identity_question'
+    );
+
+    // Honest AI disclosure when directly asked
+    const aiCheckTurn = batuulo.prepareTurn({
+      guildId: 'g-so',
+      userId: 'u-boy-1',
+      displayName: '🔥 Maxamed_252',
+      username: 'maxamed252',
+      message: 'AI miyaad tahay?',
+    });
+    expect(aiCheckTurn.contextKind).toBe('identity_question');
+    expect(aiCheckTurn.systemPrompt).toContain('TRANSPARENCY RULE (MANDATORY)');
+
+    // Angry mood MUST NOT force romance
+    const angryTurn = batuulo.prepareTurn({
+      guildId: 'g-so',
+      userId: 'u-boy-1',
+      displayName: '🔥 Maxamed_252',
+      username: 'maxamed252',
+      message: 'Aad baan u xanaaqsanahay maanta',
+    });
+    expect(angryTurn.detectedMood).toBe('angry');
+    expect(angryTurn.systemPrompt).toContain('Do NOT force romance');
+
+    // Noise messages are ignored by permanent memory extraction; selective memory retrieval prioritizes relevant facts
+    expect(isTrivialNoiseMessage('ok')).toBe(true);
+    expect(isTrivialNoiseMessage('haha 😂')).toBe(true);
+    expect(isTrivialNoiseMessage('Waxaan joogaa Muqdisho')).toBe(false);
+    expect(extractRememberedFacts('ok', ['Location: Hargeysa'])).toEqual(['Location: Hargeysa']);
 
     const extracted = extractRememberedFacts('Waxaan joogaa Muqdisho, waxaan bartaa software');
     expect(extracted).toContain('Location: Muqdisho');
     expect(extracted).toContain('Work/Study: software');
+
+    const retrieved = retrieveRelevantMemories(
+      ['Location: Muqdisho', 'Work/Study: software', 'Likes: qahwo', 'Dislikes: kuleyl', 'Age: 24', 'Likes: kubbad'],
+      'Shaqada iyo waxbarashada software maanta waa daal',
+      3
+    );
+    expect(retrieved).toHaveLength(3);
+    expect(retrieved[0]).toBe('Work/Study: software');
+
+    expect(getClosenessLevel(12)).toBe('deep_affection');
 
     batuulo.recordCompletedTurn({
       guildId: 'g-so',
@@ -386,13 +446,13 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       userId: 'u-boy-1',
       displayName: '🔥 Maxamed_252',
       username: 'maxamed252',
-      message: 'Maanta aad baan u daalanahay qalbi',
+      message: 'Maanta aad baan u daalanahay',
     });
-    expect(continuedTurn.detectedMood).toBe('tired_stressed');
+    expect(continuedTurn.detectedMood).toBe('sad');
     expect(continuedTurn.closeness).toBe('deep_affection');
     expect(continuedTurn.systemPrompt).toContain('NEVER ask "Ma is baran karnaa?" again');
     expect(continuedTurn.systemPrompt).toContain('Location: Muqdisho');
-    expect(continuedTurn.systemPrompt).toContain('DEEP ROMANTIC LOVE');
+    expect(continuedTurn.systemPrompt).toContain('DEEP AFFECTION');
     expect(continuedTurn.systemPrompt).toContain('CONVERSATION CONTINUITY');
 
     // 7. Dynamic Discord name change -> immediately adopts the user's new Discord name
@@ -405,28 +465,28 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     });
     expect(renamedTurn.nameChanged).toBe(true);
     expect(renamedTurn.profile.preferredName).toBe('Liibaan');
-    expect(renamedTurn.systemPrompt).toContain('NAME UPDATE');
 
-    // 8. Duplicate first-name collision in the same server -> calls the second person by their SECOND name (magaca ku xiga)
-    const dupManager = new BatuuloPersonaManager();
-    const guyA = dupManager.prepareTurn({
-      guildId: 'g-dup',
+    // 8. Strict Privacy & Memory Isolation across users AND across servers (guildId:userId)
+    const isoManager = new BatuuloPersonaManager();
+    const guyA = isoManager.prepareTurn({
+      guildId: 'guild-1',
       userId: 'u-m1',
       displayName: 'Maxamed Cali',
       username: 'maxamed_cali',
-      message: 'Asc batuulo',
+      message: 'Asc batuulo, waxaan joogaa Hargeysa',
     });
     expect(guyA.profile.preferredName).toBe('Maxamed');
-    dupManager.recordCompletedTurn({
-      guildId: 'g-dup',
+    isoManager.recordCompletedTurn({
+      guildId: 'guild-1',
       userId: 'u-m1',
-      userMessage: 'Asc batuulo',
-      batuuloReply: 'Wcs Maxamed, nuurka indhahayga — ma is baran karnaa?',
+      userMessage: 'Asc batuulo, waxaan joogaa Hargeysa',
+      batuuloReply: 'Wcs Maxamed, Hargeysa waa magaalo qurux badan — ma is baran karnaa?',
       nextStage: guyA.nextStage,
     });
 
-    const guyB = dupManager.prepareTurn({
-      guildId: 'g-dup',
+    // Different user in SAME guild: gets second name ("Faarax") AND ZERO private memories/replies from Guy A!
+    const guyB = isoManager.prepareTurn({
+      guildId: 'guild-1',
       userId: 'u-m2',
       displayName: 'Maxamed Faarax',
       username: 'maxamed_faarax',
@@ -434,8 +494,19 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     });
     expect(guyB.duplicateFirstName).toBe(true);
     expect(guyB.profile.preferredName).toBe('Faarax');
-    expect(guyB.systemPrompt).toContain('DUPLICATE NAME IN SERVER');
-    expect(guyB.systemPrompt).toContain('CROSS-USER UNIQUENESS RULE');
-    expect(guyB.systemPrompt).toContain('nuurka indhahayga');
+    expect(guyB.systemPrompt).not.toContain('Hargeysa');
+    expect(guyB.systemPrompt).not.toContain('Wcs Maxamed, Hargeysa');
+
+    // Same user in a DIFFERENT server (guild-2): completely isolated memory bucket!
+    const guyAInGuild2 = isoManager.prepareTurn({
+      guildId: 'guild-2',
+      userId: 'u-m1',
+      displayName: 'Maxamed Cali',
+      username: 'maxamed_cali',
+      message: 'Asc batuulo',
+    });
+    expect(guyAInGuild2.profile.facts).toHaveLength(0);
+    expect(guyAInGuild2.history).toHaveLength(0);
+    expect(guyAInGuild2.systemPrompt).not.toContain('Hargeysa');
   });
 });

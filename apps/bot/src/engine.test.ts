@@ -1128,5 +1128,76 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     expect(storedBatuulo?.gender).toBe('male');
     expect(storedBatuulo?.stage).toBe('acquainted');
     expect(storedBatuulo?.history).toHaveLength(4);
+
+    // Duplicate messageId replay is safely ignored (zero duplicate replies!)
+    let dupReplyCount = 0;
+    const dupEvent = {
+      messageId: 'discord-msg-dup-99',
+      guildId,
+      channelId: 'ch-chat',
+      authorId: 'u-faarax',
+      authorUsername: 'faarax_99',
+      authorDisplayName: 'Faarax',
+      authorIsBot: false,
+      content: '@batuulo kwrn',
+      replyToMessage: async () => {
+        dupReplyCount += 1;
+        return 'msg-batuulo-103';
+      },
+    };
+    await registry.dispatchMessage(dupEvent);
+    await registry.dispatchMessage(dupEvent);
+    expect(dupReplyCount).toBe(1);
+
+    // User memory opt-out erases persisted Batuulo memory and prevents new storage
+    const optOutCmd = createFakeInteraction({
+      commandName: 'ai',
+      subcommand: 'memory',
+      guildId,
+      userId: 'u-faarax',
+      strings: { action: 'opt-out' },
+    });
+    await registry.dispatchCommand(optOutCmd.interaction);
+    expect(await store.getBatuuloProfile(guildId, 'u-faarax')).toBeNull();
+
+    // Even after chatting while opted out, ZERO profile is saved to persistent store
+    await registry.dispatchMessage({
+      messageId: 'discord-msg-optedout-1',
+      guildId,
+      channelId: 'ch-chat',
+      authorId: 'u-faarax',
+      authorUsername: 'faarax_99',
+      authorDisplayName: 'Faarax',
+      authorIsBot: false,
+      content: 'batuulo asc',
+      replyToMessage: async () => 'msg-batuulo-104',
+    });
+    expect(await store.getBatuuloProfile(guildId, 'u-faarax')).toBeNull();
+
+    // Per-server /ai batuulo config can restrict channel or disable Batuulo cleanly
+    const disableBatuulo = createFakeInteraction({
+      commandName: 'ai',
+      subcommand: 'batuulo',
+      guildId,
+      booleans: { enabled: false },
+    });
+    await registry.dispatchCommand(disableBatuulo.interaction);
+    expect(disableBatuulo.replies[0]?.content).toContain('DISABLED');
+
+    let disabledReply = '';
+    await registry.dispatchMessage({
+      messageId: 'discord-msg-disabled-1',
+      guildId,
+      channelId: 'ch-chat',
+      authorId: 'u-other-user',
+      authorUsername: 'ali_so',
+      authorDisplayName: 'Cali',
+      authorIsBot: false,
+      content: 'batuulo asc',
+      replyToMessage: async (text) => {
+        disabledReply = text;
+      },
+    });
+    expect(disabledReply).toBe('');
   });
 });

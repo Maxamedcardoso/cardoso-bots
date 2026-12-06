@@ -125,6 +125,7 @@ export interface CommandInteractionLike {
 }
 
 export interface GuildMessageEventLike {
+  messageId?: string;
   guildId: string;
   channelId: string;
   authorId: string;

@@ -636,6 +636,7 @@ export class CardosoBotEngine {
         message.member?.displayName || message.author.globalName || message.author.username;
 
       await this.registry?.dispatchMessage({
+        messageId: message.id,
         guildId: message.guildId,
         channelId: message.channelId,
         authorId: message.author.id,

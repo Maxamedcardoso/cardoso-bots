@@ -75,6 +75,20 @@ export const CARDOSO_BOTS: readonly BotDefinition[] = [
         defaultValue: 'true',
         description: 'Automatically use local Ollama when hosted free-tier quota is reached.',
       },
+      {
+        key: 'batuuloEnabled',
+        label: 'Enable Batuulo Somali Companion',
+        type: 'boolean',
+        defaultValue: 'true',
+        description: 'Allow members to chat with Batuulo using `batuulo` or `@batuulo`.',
+      },
+      {
+        key: 'batuuloChannelId',
+        label: 'Batuulo Channel ID (Optional)',
+        type: 'string',
+        defaultValue: '',
+        description: 'Restrict Batuulo replies to one Discord channel ID (leave blank for all channels).',
+      },
     ],
     privacyGuarantees: [
       'Conversation memory is opt-in and users can erase their history at any time.',
