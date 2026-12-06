@@ -24,7 +24,7 @@ import { isDiscordOAuthConfigured, type ApiConfig } from '../config.js';
 const updateBotConfigSchema = z.object({
   enabled: z.boolean(),
   config: z
-    .record(z.union([z.string().max(200), z.number().finite(), z.boolean()]))
+    .record(z.union([z.string().max(400), z.number().finite(), z.boolean()]))
     .optional(),
 });
 
@@ -241,12 +241,19 @@ export function createServersRouter({
     async (req: AuthenticatedRequest, res, next) => {
       try {
         const guildId = req.authorizedGuild!.guildId;
-        const [moderationLogs, tickets, leaderboard, workflows] = await Promise.all([
+        const [moderationLogs, dbTickets, legacyTickets, leaderboard, workflows] = await Promise.all([
           featureStore.listModerationLogs(guildId, undefined, 15),
+          botConfigStore.listSupportTickets(guildId, 50),
           featureStore.listTickets(guildId, 15),
           featureStore.getLeaderboard(guildId, 10),
           featureStore.listWorkflows(guildId),
         ]);
+
+        const seenTicketIds = new Set(dbTickets.map((t) => t.id));
+        const tickets = [
+          ...dbTickets,
+          ...legacyTickets.filter((t) => !seenTicketIds.has(t.id)),
+        ].slice(0, 50);
 
         const payload: GuildActivityOverviewResponse = {
           guildId,

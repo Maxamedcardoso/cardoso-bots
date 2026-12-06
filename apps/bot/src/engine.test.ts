@@ -6,6 +6,7 @@ import { createLogger, FileBotConfigStore, FileFeatureDataStore } from '@cardoso
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadBotConfig } from './config.js';
 import { createCatalogModulePlugins } from './modules/createDefaultModules.js';
+import { buildTicketTranscriptHtml, parseDepartments } from './tickets/ticketUi.js';
 import { ModularBotRegistry } from './registry/moduleRegistry.js';
 import type {
   CommandInteractionLike,
@@ -758,5 +759,132 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
       if (prevInterval === undefined) delete process.env.KEEP_ALIVE_INTERVAL_MINUTES;
       else process.env.KEEP_ALIVE_INTERVAL_MINUTES = prevInterval;
     }
+  });
+
+  it('executes modern CARDOSO TICKETS v2 setup, panel, open limits, claim, priority, close, reopen, stats & safe HTML transcripts', async () => {
+    const guildId = 'guild-tickets-modern-1';
+    await store.upsertGuildModule({
+      guildId,
+      botId: 'cardoso-tickets',
+      enabled: true,
+      updatedByUserId: 'admin',
+    });
+
+    // 1. /ticket setup
+    const setupRes = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'setup',
+      guildId,
+      channels: { category: 'cat-100', log_channel: 'log-200' },
+      roles: { staff_role: 'role-staff-1' },
+      integers: { max_open: 1 },
+      strings: { departments: 'General, Technical, Billing' },
+      booleans: { collect_feedback: true },
+    });
+    await registry.dispatchCommand(setupRes.interaction);
+    expect(setupRes.replies[0]?.embed?.title).toContain('Support Desk Settings Updated');
+
+    // 2. /ticket panel
+    const panelRes = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'panel',
+      guildId,
+      strings: { style: 'buttons', title: 'Somali Help Desk' },
+    });
+    await registry.dispatchCommand(panelRes.interaction);
+    expect(panelRes.replies[0]?.content).toContain('CARDOSO TICKETS');
+
+    // 3. /ticket open (first succeeds, second blocked by max_open=1)
+    const openOne = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'open',
+      guildId,
+      channelId: 'ch-ticket-1',
+      userId: 'u-member-1',
+      strings: { department: 'Technical', subject: 'Audio lag in voice', priority: 'HIGH' },
+    });
+    await registry.dispatchCommand(openOne.interaction);
+    const idMatch = openOne.replies[0]?.content.match(/TKT-[A-F0-9]+/);
+    expect(idMatch).not.toBeNull();
+    const ticketId = idMatch![0];
+
+    const openTwoBlocked = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'open',
+      guildId,
+      userId: 'u-member-1',
+      strings: { department: 'General', subject: 'Second ticket spam' },
+    });
+    await registry.dispatchCommand(openTwoBlocked.interaction);
+    expect(openTwoBlocked.replies[0]?.content).toContain('1/1');
+
+    // 4. /ticket claim auto-detects by channelId inside ch-ticket-1
+    const claimRes = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'claim',
+      guildId,
+      channelId: 'ch-ticket-1',
+      userId: 'u-staff-9',
+    });
+    await registry.dispatchCommand(claimRes.interaction);
+    expect(claimRes.replies[0]?.content).toContain(ticketId);
+    expect(claimRes.replies[0]?.content).toContain('claimed');
+
+    // 5. /ticket priority -> URGENT
+    const prioRes = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'priority',
+      guildId,
+      channelId: 'ch-ticket-1',
+      strings: { level: 'URGENT' },
+    });
+    await registry.dispatchCommand(prioRes.interaction);
+    expect(prioRes.replies[0]?.content).toContain('Urgent');
+
+    // 6. /ticket close with rating -> /ticket stats -> /ticket reopen
+    const closeRes = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'close',
+      guildId,
+      channelId: 'ch-ticket-1',
+      strings: { reason: 'Fixed cleanly' },
+      integers: { rating: 5 },
+    });
+    await registry.dispatchCommand(closeRes.interaction);
+    expect(closeRes.replies[0]?.content).toContain('closed and archived');
+
+    const statsRes = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'stats',
+      guildId,
+    });
+    await registry.dispatchCommand(statsRes.interaction);
+    expect(statsRes.replies[0]?.embed?.title).toContain('Support Desk Metrics');
+
+    const reopenRes = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'reopen',
+      guildId,
+      strings: { id: ticketId },
+    });
+    await registry.dispatchCommand(reopenRes.interaction);
+    expect(reopenRes.replies[0]?.content).toContain('reopened');
+
+    // 7. Department styling & XSS-safe HTML transcript generation
+    const depts = parseDepartments('Technical, Reports, Billing, General');
+    expect(depts.map((d) => d.emoji)).toEqual(['🛠️', '🚨', '💳', '💬']);
+
+    const tkt = (await store.getSupportTicket(guildId, ticketId))!;
+    const html = buildTicketTranscriptHtml(tkt, 'Cardoso Guild', [
+      {
+        authorId: 'u1',
+        authorTag: 'Tester',
+        content: '<script>alert("xss")</script> Asc walaal',
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;');
+    expect(html).toContain(ticketId);
   });
 });

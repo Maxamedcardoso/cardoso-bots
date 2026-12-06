@@ -6,6 +6,9 @@ import {
   type BotConfigValues,
   type ServerBotModuleState,
   type StorageEngineKind,
+  type TicketPriority,
+  type TicketRecordSummary,
+  type TicketTranscriptMessage,
 } from '@cardoso/shared';
 import {
   findCatalogBot,
@@ -19,11 +22,13 @@ import {
 interface FileBotStoreData {
   servers: ServerPresenceRecord[];
   modules: StoredBotModuleConfig[];
+  tickets: TicketRecordSummary[];
 }
 
 const EMPTY_DATA: FileBotStoreData = {
   servers: [],
   modules: [],
+  tickets: [],
 };
 
 /**
@@ -46,6 +51,7 @@ export class FileBotConfigStore implements BotConfigStore {
       return {
         servers: Array.isArray(parsed.servers) ? parsed.servers : [],
         modules: Array.isArray(parsed.modules) ? parsed.modules : [],
+        tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [],
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -284,6 +290,204 @@ export class FileBotConfigStore implements BotConfigStore {
         updatedAt: record.updatedAt,
         updatedByUserId: record.updatedByUserId,
       };
+    });
+  }
+
+  private normalizePriority(raw?: string | null): TicketPriority {
+    const upper = (raw ?? 'NORMAL').toUpperCase();
+    if (upper === 'LOW' || upper === 'HIGH' || upper === 'URGENT') return upper;
+    return 'NORMAL';
+  }
+
+  async createSupportTicket(input: {
+    guildId: string;
+    guildName?: string;
+    channelId?: string | null;
+    department: string;
+    subject: string;
+    details?: string | null;
+    priority?: TicketPriority;
+    creatorDiscordId: string;
+    creatorUsername?: string | null;
+  }): Promise<TicketRecordSummary> {
+    return this.mutate((data) => {
+      const ticket: TicketRecordSummary = {
+        id: `TKT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+        guildId: input.guildId,
+        channelId: input.channelId?.trim() || null,
+        department: input.department.trim().slice(0, 48) || 'General',
+        subject: input.subject.trim().slice(0, 200) || 'Support Request',
+        details: input.details?.trim().slice(0, 1500) || null,
+        priority: this.normalizePriority(input.priority),
+        creatorDiscordId: input.creatorDiscordId,
+        creatorUsername: input.creatorUsername?.trim() || null,
+        assigneeDiscordId: null,
+        assigneeUsername: null,
+        status: 'OPEN',
+        feedbackRating: null,
+        feedbackComment: null,
+        closeReason: null,
+        transcript: null,
+        createdAt: new Date().toISOString(),
+        closedAt: null,
+      };
+      data.tickets.unshift(ticket);
+      if (data.tickets.length > 5000) {
+        data.tickets = data.tickets.slice(0, 5000);
+      }
+      return ticket;
+    });
+  }
+
+  async getSupportTicket(guildId: string, ticketId: string): Promise<TicketRecordSummary | null> {
+    const data = await this.readData();
+    const target = ticketId.trim().toUpperCase();
+    return (
+      data.tickets.find((t) => t.guildId === guildId && t.id.toUpperCase() === target) ?? null
+    );
+  }
+
+  async getSupportTicketByChannel(
+    guildId: string,
+    channelId: string
+  ): Promise<TicketRecordSummary | null> {
+    const data = await this.readData();
+    const cleanChannelId = channelId.trim();
+    if (!cleanChannelId) return null;
+    return (
+      data.tickets.find((t) => t.guildId === guildId && t.channelId === cleanChannelId) ?? null
+    );
+  }
+
+  async listSupportTickets(guildId: string, limit = 50): Promise<TicketRecordSummary[]> {
+    const data = await this.readData();
+    return data.tickets
+      .filter((t) => t.guildId === guildId)
+      .slice(0, Math.max(1, Math.min(200, limit)));
+  }
+
+  async listAllOpenSupportTicketCounts(): Promise<Map<string, number>> {
+    const data = await this.readData();
+    const counts = new Map<string, number>();
+    for (const t of data.tickets) {
+      if (t.status !== 'CLOSED') {
+        counts.set(t.guildId, (counts.get(t.guildId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
+
+  async countOpenSupportTicketsByUser(
+    guildId: string,
+    creatorDiscordId: string
+  ): Promise<number> {
+    const data = await this.readData();
+    return data.tickets.filter(
+      (t) =>
+        t.guildId === guildId &&
+        t.creatorDiscordId === creatorDiscordId &&
+        t.status !== 'CLOSED'
+    ).length;
+  }
+
+  async claimSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    staffDiscordId: string;
+    staffUsername?: string | null;
+  }): Promise<TicketRecordSummary | null> {
+    return this.mutate((data) => {
+      const target = input.ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === input.guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket || ticket.status === 'CLOSED') return null;
+      ticket.assigneeDiscordId = input.staffDiscordId;
+      ticket.assigneeUsername = input.staffUsername?.trim() || ticket.assigneeUsername || null;
+      ticket.status = 'CLAIMED';
+      return ticket;
+    });
+  }
+
+  async updateSupportTicketPriority(input: {
+    guildId: string;
+    ticketId: string;
+    priority: TicketPriority;
+  }): Promise<TicketRecordSummary | null> {
+    return this.mutate((data) => {
+      const target = input.ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === input.guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket) return null;
+      ticket.priority = this.normalizePriority(input.priority);
+      return ticket;
+    });
+  }
+
+  async reopenSupportTicket(guildId: string, ticketId: string): Promise<TicketRecordSummary | null> {
+    return this.mutate((data) => {
+      const target = ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket) return null;
+      ticket.status = ticket.assigneeDiscordId ? 'CLAIMED' : 'OPEN';
+      ticket.closedAt = null;
+      ticket.closeReason = null;
+      return ticket;
+    });
+  }
+
+  async closeSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    reason?: string | null;
+    rating?: number | null;
+    feedbackComment?: string | null;
+    transcript?: TicketTranscriptMessage[] | null;
+  }): Promise<TicketRecordSummary | null> {
+    return this.mutate((data) => {
+      const target = input.ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === input.guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket) return null;
+      ticket.status = 'CLOSED';
+      ticket.closedAt = new Date().toISOString();
+      if (input.reason !== undefined) {
+        ticket.closeReason = input.reason?.trim().slice(0, 240) || null;
+      }
+      if (typeof input.rating === 'number' && input.rating >= 1 && input.rating <= 5) {
+        ticket.feedbackRating = Math.round(input.rating);
+      }
+      if (input.feedbackComment !== undefined) {
+        ticket.feedbackComment = input.feedbackComment?.trim().slice(0, 300) || null;
+      }
+      if (Array.isArray(input.transcript)) {
+        ticket.transcript = input.transcript.slice(-120);
+      }
+      return ticket;
+    });
+  }
+
+  async rateSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    rating: number;
+    comment?: string | null;
+  }): Promise<TicketRecordSummary | null> {
+    return this.mutate((data) => {
+      const target = input.ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === input.guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket) return null;
+      ticket.feedbackRating = Math.max(1, Math.min(5, Math.round(input.rating)));
+      if (input.comment !== undefined) {
+        ticket.feedbackComment = input.comment?.trim().slice(0, 300) || null;
+      }
+      return ticket;
     });
   }
 }

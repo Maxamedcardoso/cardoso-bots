@@ -253,17 +253,64 @@ export interface ModerationLogEntry {
   createdAt: string;
 }
 
+export type TicketPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+
+export interface TicketTranscriptMessage {
+  authorId: string;
+  authorTag: string;
+  isBot?: boolean;
+  content: string;
+  createdAt: string;
+}
+
 export interface TicketRecordSummary {
   id: string;
   guildId: string;
+  channelId?: string | null;
   department: string;
   subject: string;
+  details?: string | null;
+  priority?: TicketPriority;
   creatorDiscordId: string;
+  creatorUsername?: string | null;
   assigneeDiscordId: string | null;
+  assigneeUsername?: string | null;
   status: 'OPEN' | 'CLAIMED' | 'CLOSED';
   feedbackRating: number | null;
+  feedbackComment?: string | null;
+  closeReason?: string | null;
+  transcript?: TicketTranscriptMessage[] | null;
   createdAt: string;
   closedAt: string | null;
+}
+
+export interface TicketSettingsInput {
+  enabled: boolean;
+  departments: string;
+  categoryId: string;
+  staffRoleId: string;
+  logChannelId: string;
+  maxOpenPerUser: number;
+  panelTitle: string;
+  panelDescription: string;
+  welcomeMessage: string;
+  collectFeedback: boolean;
+}
+
+export interface GuildTicketsOverviewResponse {
+  guildId: string;
+  guildName: string;
+  storageEngine: StorageEngineKind;
+  settings: TicketSettingsInput;
+  stats: {
+    total: number;
+    open: number;
+    claimed: number;
+    closed: number;
+    averageRating: number | null;
+  };
+  tickets: TicketRecordSummary[];
+  timestamp: string;
 }
 
 export interface GamingProfileSummary {

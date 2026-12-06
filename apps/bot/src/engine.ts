@@ -17,6 +17,7 @@ import type {
 } from '@cardoso/voice';
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   Client,
@@ -39,6 +40,16 @@ import type {
   CommandReplyPayload,
   DiscordRichEmbedSpec,
 } from './registry/types.js';
+import {
+  captureChannelMessages,
+  closeDiscordTicketFlow,
+  handleTicketInteractiveEvent,
+  manageTicketChannelMember,
+  openDiscordTicketWithChannel,
+  publishTicketPanelToChannel,
+  reopenDiscordTicketFlow,
+} from './tickets/ticketActions.js';
+import { buildTicketTranscriptHtml } from './tickets/ticketUi.js';
 
 function buildDiscordEmbed(spec: DiscordRichEmbedSpec): EmbedBuilder {
   const embed = new EmbedBuilder().setColor(spec.color).setTitle(spec.title);
@@ -177,7 +188,8 @@ async function startGuildMusicInMemberVoiceChannel(params: {
 
 function adaptDiscordInteraction(
   interaction: ChatInputCommandInteraction,
-  musicManager?: MusicQueueManager
+  musicManager?: MusicQueueManager,
+  store?: BotConfigStore | null
 ): CommandInteractionLike {
   const hasManageGuildPermission = Boolean(
     interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ||
@@ -305,6 +317,102 @@ function adaptDiscordInteraction(
         musicManager,
         track,
       });
+    },
+    publishTicketPanel: async (input) => {
+      const guild = interaction.guild;
+      if (!guild) {
+        throw new Error('Ticket commands must be run inside a Discord server.');
+      }
+      return publishTicketPanelToChannel({
+        guild,
+        channelId: input.channelId,
+        settings: input.settings,
+        titleOverride: input.titleOverride,
+        descriptionOverride: input.descriptionOverride,
+        departmentsOverride: input.departmentsOverride,
+        style: input.style,
+      });
+    },
+    openTicketChannel: async (input) => {
+      const guild = interaction.guild;
+      if (!guild || !store) {
+        throw new Error('Ticket store is unavailable.');
+      }
+      return openDiscordTicketWithChannel({
+        guild,
+        store,
+        creatorId: interaction.user.id,
+        creatorUsername: interaction.user.username,
+        department: input.department,
+        subject: input.subject,
+        details: input.details,
+        priority: input.priority,
+        fallbackParentChannel: interaction.channel,
+      });
+    },
+    closeTicketChannel: async (input) => {
+      const guild = interaction.guild;
+      if (!guild || !store) {
+        throw new Error('Ticket store is unavailable.');
+      }
+      const res = await closeDiscordTicketFlow({
+        guild,
+        store,
+        ticketId: input.ticketId,
+        closedByDiscordId: interaction.user.id,
+        reason: input.reason,
+        rating: input.rating,
+      });
+      return { ticket: res.ticket, messageCount: res.messageCount };
+    },
+    reopenTicketChannel: async (ticketId) => {
+      const guild = interaction.guild;
+      if (!guild || !store) {
+        throw new Error('Ticket store is unavailable.');
+      }
+      return reopenDiscordTicketFlow({
+        guild,
+        store,
+        ticketId,
+        reopenedByDiscordId: interaction.user.id,
+      });
+    },
+    manageTicketMember: async (input) => {
+      const guild = interaction.guild;
+      if (!guild) {
+        throw new Error('Ticket commands must be run inside a Discord server.');
+      }
+      await manageTicketChannelMember({
+        guild,
+        channelId: input.channelId,
+        targetUserId: input.targetUserId,
+        mode: input.mode,
+      });
+    },
+    sendTicketTranscript: async (ticket) => {
+      const guild = interaction.guild;
+      if (!guild) {
+        throw new Error('Ticket commands must be run inside a Discord server.');
+      }
+      const targetChannel = ticket.channelId
+        ? await guild.channels.fetch(ticket.channelId).catch(() => null)
+        : null;
+      const liveMessages = await captureChannelMessages(targetChannel, 100);
+      const finalMessages = liveMessages.length > 0 ? liveMessages : ticket.transcript ?? [];
+      const html = buildTicketTranscriptHtml(ticket, guild.name, finalMessages);
+      const attachment = new AttachmentBuilder(Buffer.from(html, 'utf8'), {
+        name: `transcript-${ticket.id.toLowerCase()}.html`,
+      });
+      if (interaction.deferred || interaction.replied) {
+        await interaction
+          .followUp({
+            content: `📄 HTML Transcript for **${ticket.id}** (${finalMessages.length} message(s)):`,
+            files: [attachment],
+            flags: MessageFlags.Ephemeral,
+          })
+          .catch(() => undefined);
+      }
+      return { messageCount: finalMessages.length };
     },
   };
 }
@@ -574,6 +682,17 @@ export class CardosoBotEngine {
     });
 
     client.on(Events.InteractionCreate, async (interaction) => {
+      if (
+        (interaction.isButton() ||
+          interaction.isStringSelectMenu() ||
+          interaction.isModalSubmit()) &&
+        interaction.customId.startsWith('cardoso_ticket_')
+      ) {
+        if (!this.store) return;
+        const handled = await handleTicketInteractiveEvent(interaction, this.store, this.logger);
+        if (handled) return;
+      }
+
       if (interaction.isButton() && interaction.customId === VERIFY_BUTTON_ID) {
         if (!interaction.guild || !this.featureStore || !this.store) return;
         const suspension = await this.store.getServerSuspension(interaction.guild.id);
@@ -819,7 +938,7 @@ export class CardosoBotEngine {
       if (!interaction.isChatInputCommand()) return;
       try {
         await this.registry?.dispatchCommand(
-          adaptDiscordInteraction(interaction, this.registry?.getMusicManager())
+          adaptDiscordInteraction(interaction, this.registry?.getMusicManager(), this.store)
         );
       } catch (error) {
         this.logger.error('Error handling Discord slash command', {

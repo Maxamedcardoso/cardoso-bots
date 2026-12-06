@@ -83,6 +83,7 @@ export function createAdminRouter({
         presences,
         enabledModules,
         globalStats,
+        dbOpenTicketCounts,
         inquiries,
       ] = await Promise.all([
         authStore.listAllUsers(),
@@ -91,8 +92,14 @@ export function createAdminRouter({
         botConfigStore.listAllServerPresences(),
         botConfigStore.listAllEnabledModules(),
         featureStore.getGlobalAnalyticsSnapshot(30),
+        botConfigStore.listAllOpenSupportTicketCounts(),
         loadSupportInquiries(100),
       ]);
+
+      let openTicketsCombined = globalStats.openTicketsTotal;
+      for (const count of dbOpenTicketCounts.values()) {
+        openTicketsCombined += count;
+      }
 
       const uniqueGuildIds = new Set<string>();
       for (const row of connectedGuildRows) uniqueGuildIds.add(row.guild.guildId);
@@ -122,7 +129,7 @@ export function createAdminRouter({
           enabledBotsTotal: enabledModules.length,
           commands30dTotal: globalStats.commandsTotal,
           moderationActionsTotal: globalStats.moderationTotal,
-          openTicketsTotal: globalStats.openTicketsTotal,
+          openTicketsTotal: openTicketsCombined,
           supportInquiriesCount: inquiries.length,
           securityEventsCount: globalStats.securityEventsTotal,
         },
@@ -272,12 +279,14 @@ export function createAdminRouter({
   // 5. Platform-wide Discord Server & 10-Bot Fleet Monitoring
   router.get('/servers', async (_req, res, next) => {
     try {
-      const [connectedGuildRows, presences, enabledModules, globalStats] = await Promise.all([
-        authStore.listAllConnectedGuilds(),
-        botConfigStore.listAllServerPresences(),
-        botConfigStore.listAllEnabledModules(),
-        featureStore.getGlobalAnalyticsSnapshot(30),
-      ]);
+      const [connectedGuildRows, presences, enabledModules, globalStats, dbOpenTicketCounts] =
+        await Promise.all([
+          authStore.listAllConnectedGuilds(),
+          botConfigStore.listAllServerPresences(),
+          botConfigStore.listAllEnabledModules(),
+          featureStore.getGlobalAnalyticsSnapshot(30),
+          botConfigStore.listAllOpenSupportTicketCounts(),
+        ]);
 
       const presenceMap = new Map(presences.map((p) => [p.guildId, p]));
       const guildNameMap = new Map<string, string>();
@@ -333,7 +342,7 @@ export function createAdminRouter({
             enabledBotIds,
             commands30d: stats?.commands ?? 0,
             moderationActions: stats?.moderation ?? 0,
-            openTickets: stats?.openTickets ?? 0,
+            openTickets: (stats?.openTickets ?? 0) + (dbOpenTicketCounts.get(guildId) ?? 0),
             updatedAt: presence?.updatedAt ?? latestUpdateByGuild.get(guildId) ?? null,
           };
         }

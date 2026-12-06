@@ -261,13 +261,19 @@ model ModerationLog {
 model SupportTicket {
   id                 String       @id @default(cuid())
   guildId            String
-  channelId          String
+  channelId          String       @default("")
   creatorDiscordId   String
+  creatorUsername    String?
   assigneeDiscordId  String?
+  assigneeUsername   String?
   department         String       @default("General")
+  subject            String       @default("Support Request")
+  details            String?
+  priority           String       @default("NORMAL")
   status             TicketStatus @default(OPEN)
   feedbackRating     Int?
   feedbackComment    String?
+  closeReason        String?
   transcript         Json?
   createdAt          DateTime     @default(now())
   closedAt           DateTime?
@@ -275,6 +281,7 @@ model SupportTicket {
   server Server @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
 
   @@index([guildId, status])
+  @@index([guildId, channelId])
 }
 
 model AnalyticsSnapshot {

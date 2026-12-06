@@ -4,6 +4,9 @@ import {
   type BotDefinition,
   type ServerBotModuleState,
   type StorageEngineKind,
+  type TicketPriority,
+  type TicketRecordSummary,
+  type TicketTranscriptMessage,
 } from '@cardoso/shared';
 
 export interface ServerPresenceRecord {
@@ -69,6 +72,56 @@ export interface BotConfigStore {
     config?: BotConfigValues;
     updatedByUserId: string | null;
   }): Promise<ServerBotModuleState>;
+
+  // Shared Support Tickets persistence (PostgreSQL in production so KataBump Bot <-> Render Web stay 100% synced)
+  createSupportTicket(input: {
+    guildId: string;
+    guildName?: string;
+    channelId?: string | null;
+    department: string;
+    subject: string;
+    details?: string | null;
+    priority?: TicketPriority;
+    creatorDiscordId: string;
+    creatorUsername?: string | null;
+  }): Promise<TicketRecordSummary>;
+
+  getSupportTicket(guildId: string, ticketId: string): Promise<TicketRecordSummary | null>;
+  getSupportTicketByChannel(guildId: string, channelId: string): Promise<TicketRecordSummary | null>;
+  listSupportTickets(guildId: string, limit?: number): Promise<TicketRecordSummary[]>;
+  listAllOpenSupportTicketCounts(): Promise<Map<string, number>>;
+  countOpenSupportTicketsByUser(guildId: string, creatorDiscordId: string): Promise<number>;
+
+  claimSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    staffDiscordId: string;
+    staffUsername?: string | null;
+  }): Promise<TicketRecordSummary | null>;
+
+  updateSupportTicketPriority(input: {
+    guildId: string;
+    ticketId: string;
+    priority: TicketPriority;
+  }): Promise<TicketRecordSummary | null>;
+
+  reopenSupportTicket(guildId: string, ticketId: string): Promise<TicketRecordSummary | null>;
+
+  closeSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    reason?: string | null;
+    rating?: number | null;
+    feedbackComment?: string | null;
+    transcript?: TicketTranscriptMessage[] | null;
+  }): Promise<TicketRecordSummary | null>;
+
+  rateSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    rating: number;
+    comment?: string | null;
+  }): Promise<TicketRecordSummary | null>;
 }
 
 export function getDefaultBotConfig(bot: BotDefinition): BotConfigValues {
@@ -121,8 +174,8 @@ export function validateAndMergeBotConfig(
       merged[key] = num;
     } else {
       const str = String(rawValue).trim();
-      if (str.length > 200) {
-        throw new Error(`Configuration option "${key}" cannot exceed 200 characters.`);
+      if (str.length > 400) {
+        throw new Error(`Configuration option "${key}" cannot exceed 400 characters.`);
       }
       merged[key] = str;
     }
@@ -144,8 +197,8 @@ export function buildDiscordBotInviteUrl(clientId: string, guildId?: string): st
   const trimmedClientId = clientId.trim();
   if (!trimmedClientId) return null;
 
-  // Least-privilege baseline for Phase 3–5 modular bot commands: 1099511627776 (Moderate Members) + core text/embed/role/voice bits
-  const permissions = '1102124903488';
+  // Least-privilege baseline for modular bot commands including Manage Channels, Manage Threads, and Attach Files for CARDOSO TICKETS
+  const permissions = '1119304805456';
   const params = new URLSearchParams({
     client_id: trimmedClientId,
     permissions,

@@ -305,4 +305,71 @@ describe('@cardoso/database Phase 3 core primitives', () => {
       reason: null,
     });
   });
+
+  it('persists shared CARDOSO TICKETS v2 lifecycle (open, claim, priority, transcript, close, reopen, rate)', async () => {
+    const store = new FileBotConfigStore(tempDir);
+
+    const created = await store.createSupportTicket({
+      guildId: 'guild-tkt-v2',
+      channelId: 'ch-tkt-900',
+      department: 'Technical',
+      subject: 'Need Discord role sync',
+      details: 'My verified role did not appear after joining.',
+      priority: 'HIGH',
+      creatorDiscordId: 'u-member-7',
+      creatorUsername: 'Amina',
+    });
+    expect(created.id).toMatch(/^TKT-/);
+    expect(created.status).toBe('OPEN');
+    expect(created.priority).toBe('HIGH');
+    expect(await store.countOpenSupportTicketsByUser('guild-tkt-v2', 'u-member-7')).toBe(1);
+
+    const byChannel = await store.getSupportTicketByChannel('guild-tkt-v2', 'ch-tkt-900');
+    expect(byChannel?.id).toBe(created.id);
+
+    const claimed = await store.claimSupportTicket({
+      guildId: 'guild-tkt-v2',
+      ticketId: created.id,
+      staffDiscordId: 'u-staff-3',
+      staffUsername: 'StaffAli',
+    });
+    expect(claimed?.status).toBe('CLAIMED');
+    expect(claimed?.assigneeUsername).toBe('StaffAli');
+
+    const urgent = await store.updateSupportTicketPriority({
+      guildId: 'guild-tkt-v2',
+      ticketId: created.id,
+      priority: 'URGENT',
+    });
+    expect(urgent?.priority).toBe('URGENT');
+
+    const closed = await store.closeSupportTicket({
+      guildId: 'guild-tkt-v2',
+      ticketId: created.id,
+      reason: 'Role synced and verified',
+      transcript: [
+        {
+          authorId: 'u-member-7',
+          authorTag: 'Amina',
+          content: 'Hello, my role is missing.',
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    });
+    expect(closed?.status).toBe('CLOSED');
+    expect(closed?.closeReason).toBe('Role synced and verified');
+    expect(closed?.transcript).toHaveLength(1);
+    expect(await store.countOpenSupportTicketsByUser('guild-tkt-v2', 'u-member-7')).toBe(0);
+
+    const rated = await store.rateSupportTicket({
+      guildId: 'guild-tkt-v2',
+      ticketId: created.id,
+      rating: 5,
+    });
+    expect(rated?.feedbackRating).toBe(5);
+
+    const reopened = await store.reopenSupportTicket('guild-tkt-v2', created.id);
+    expect(reopened?.status).toBe('CLAIMED');
+    expect(reopened?.closedAt).toBeNull();
+  });
 });

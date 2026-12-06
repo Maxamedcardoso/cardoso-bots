@@ -4,7 +4,12 @@ import type {
   FileFeatureDataStore,
   StructuredLogger,
 } from '@cardoso/database';
-import type { BotDefinition } from '@cardoso/shared';
+import type {
+  BotDefinition,
+  TicketPriority,
+  TicketRecordSummary,
+  TicketSettingsInput,
+} from '@cardoso/shared';
 import type {
   DiscordMusicPlayer,
   DiscordVoiceBridge,
@@ -83,6 +88,32 @@ export interface CommandInteractionLike {
     player: DiscordMusicPlayer,
     track: MusicTrack
   ) => Promise<{ voiceChannelId: string }>;
+  publishTicketPanel?: (input: {
+    channelId: string;
+    settings: TicketSettingsInput;
+    titleOverride?: string | null;
+    descriptionOverride?: string | null;
+    departmentsOverride?: string | null;
+    style?: 'dropdown' | 'buttons';
+  }) => Promise<{ channelId: string; departmentsCount: number }>;
+  openTicketChannel?: (input: {
+    department: string;
+    subject: string;
+    details?: string | null;
+    priority?: TicketPriority;
+  }) => Promise<{ ticket: TicketRecordSummary; channelId: string | null; fallbackNote?: string }>;
+  closeTicketChannel?: (input: {
+    ticketId: string;
+    reason?: string | null;
+    rating?: number | null;
+  }) => Promise<{ ticket: TicketRecordSummary; messageCount: number }>;
+  reopenTicketChannel?: (ticketId: string) => Promise<TicketRecordSummary>;
+  manageTicketMember?: (input: {
+    channelId: string;
+    targetUserId: string;
+    mode: 'add' | 'remove';
+  }) => Promise<void>;
+  sendTicketTranscript?: (ticket: TicketRecordSummary) => Promise<{ messageCount: number }>;
 }
 
 export interface GuildMessageEventLike {
@@ -104,6 +135,32 @@ export interface GuildMessageEventLike {
     player: DiscordMusicPlayer,
     track: MusicTrack
   ) => Promise<{ voiceChannelId: string }>;
+  publishTicketPanel?: (input: {
+    channelId: string;
+    settings: TicketSettingsInput;
+    titleOverride?: string | null;
+    descriptionOverride?: string | null;
+    departmentsOverride?: string | null;
+    style?: 'dropdown' | 'buttons';
+  }) => Promise<{ channelId: string; departmentsCount: number }>;
+  openTicketChannel?: (input: {
+    department: string;
+    subject: string;
+    details?: string | null;
+    priority?: TicketPriority;
+  }) => Promise<{ ticket: TicketRecordSummary; channelId: string | null; fallbackNote?: string }>;
+  closeTicketChannel?: (input: {
+    ticketId: string;
+    reason?: string | null;
+    rating?: number | null;
+  }) => Promise<{ ticket: TicketRecordSummary; messageCount: number }>;
+  reopenTicketChannel?: (ticketId: string) => Promise<TicketRecordSummary>;
+  manageTicketMember?: (input: {
+    channelId: string;
+    targetUserId: string;
+    mode: 'add' | 'remove';
+  }) => Promise<void>;
+  sendTicketTranscript?: (ticket: TicketRecordSummary) => Promise<{ messageCount: number }>;
 }
 
 export interface BotModuleContext {

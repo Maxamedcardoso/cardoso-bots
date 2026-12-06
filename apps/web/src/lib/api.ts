@@ -22,12 +22,16 @@ import {
   type GuildAiSettingsInput,
   type GuildAnalyticsResponse,
   type GuildBotConfigsResponse,
+  type GuildTicketsOverviewResponse,
   type ModerationLogEntry,
   type PlatformEngineStatusResponse,
   type PlatformStatusResponse,
   type ServerBotModuleState,
   type SupportInquiryInput,
   type SupportInquiryReceipt,
+  type TicketPriority,
+  type TicketRecordSummary,
+  type TicketSettingsInput,
   type UpdateBotConfigInput,
   type UserRole,
   type VoiceSystemStatusResponse,
@@ -835,4 +839,79 @@ export async function saveGuildMediaSettings(
   if (!response.ok) {
     throw new Error(body.error ?? 'Unable to save Music & Qur’an settings.');
   }
+}
+
+export async function fetchGuildTicketsOverview(
+  guildId: string
+): Promise<GuildTicketsOverviewResponse> {
+  const response = await fetch(`/api/dashboard/servers/${encodeURIComponent(guildId)}/tickets`, {
+    credentials: 'include',
+  });
+  const body = (await response.json().catch(() => ({}))) as Partial<GuildTicketsOverviewResponse> & {
+    error?: string;
+  };
+  if (!response.ok || !body.settings || !Array.isArray(body.tickets)) {
+    throw new Error(body.error ?? 'Unable to load CARDOSO TICKETS Studio.');
+  }
+  return body as GuildTicketsOverviewResponse;
+}
+
+export async function saveGuildTicketSettings(
+  guildId: string,
+  input: TicketSettingsInput
+): Promise<{ settings: TicketSettingsInput; message: string }> {
+  const response = await fetch(
+    `/api/dashboard/servers/${encodeURIComponent(guildId)}/ticket-settings`,
+    {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }
+  );
+  const body = (await response.json().catch(() => ({}))) as {
+    settings?: TicketSettingsInput;
+    message?: string;
+    error?: string;
+    details?: Record<string, string[]>;
+  };
+  if (!response.ok || !body.settings) {
+    throw new Error(extractApiError(body, 'Unable to save ticket system settings.'));
+  }
+  return {
+    settings: body.settings,
+    message: body.message ?? 'Ticket system settings saved.',
+  };
+}
+
+export async function updateGuildTicketAction(
+  guildId: string,
+  ticketId: string,
+  input: {
+    action: 'close' | 'reopen' | 'priority';
+    reason?: string;
+    priority?: TicketPriority;
+  }
+): Promise<{ ticket: TicketRecordSummary; message: string }> {
+  const response = await fetch(
+    `/api/dashboard/servers/${encodeURIComponent(guildId)}/tickets/${encodeURIComponent(ticketId)}`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }
+  );
+  const body = (await response.json().catch(() => ({}))) as {
+    ticket?: TicketRecordSummary;
+    message?: string;
+    error?: string;
+  };
+  if (!response.ok || !body.ticket) {
+    throw new Error(body.error ?? 'Unable to update ticket.');
+  }
+  return {
+    ticket: body.ticket,
+    message: body.message ?? 'Ticket updated.',
+  };
 }

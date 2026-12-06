@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { FileFeatureDataStore } from '@cardoso/database';
+import { FileBotConfigStore, FileFeatureDataStore } from '@cardoso/database';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
@@ -10,12 +10,14 @@ import { FileAuthStore } from './auth/store.js';
 describe('CARDOSO BOTS Phase 6 Customer Dashboard & Tenant Isolation API', () => {
   let tempDir: string;
   let authStore: FileAuthStore;
+  let botConfigStore: FileBotConfigStore;
   let featureStore: FileFeatureDataStore;
   let app: ReturnType<typeof createApp>;
 
   beforeAll(async () => {
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cardoso-p6-dash-test-'));
     authStore = new FileAuthStore(tempDir);
+    botConfigStore = new FileBotConfigStore(tempDir);
     featureStore = new FileFeatureDataStore(tempDir);
     app = createApp({
       nodeEnv: 'test',
@@ -23,6 +25,7 @@ describe('CARDOSO BOTS Phase 6 Customer Dashboard & Tenant Isolation API', () =>
       authDataDir: tempDir,
       botDataDir: tempDir,
       authStore,
+      botConfigStore,
       featureStore,
       discordClientId: '1577372228650012722',
       disableRateLimit: true,
@@ -148,5 +151,68 @@ describe('CARDOSO BOTS Phase 6 Customer Dashboard & Tenant Isolation API', () =>
 
     const afterPurge = await agentA.get('/api/dashboard/servers/guild-dash-1/moderation-logs');
     expect(afterPurge.body.total).toBe(0);
+
+    // 7. Modern CARDOSO TICKETS Studio API (save settings, list live tickets, close/reopen/priority, tenant isolation)
+    const savedTicketSettings = await agentA
+      .put('/api/dashboard/servers/guild-dash-1/ticket-settings')
+      .send({
+        enabled: true,
+        departments: 'General, Technical, Billing, Reports',
+        categoryId: '111222333444',
+        staffRoleId: '555666777888',
+        logChannelId: '999000111222',
+        maxOpenPerUser: 3,
+        panelTitle: 'Somali Hub Support Desk',
+        panelDescription: 'Pick a department to open a private channel.',
+        welcomeMessage: 'Ku soo dhawoow {user} ({department})!',
+        collectFeedback: true,
+      });
+    expect(savedTicketSettings.status).toBe(200);
+    expect(savedTicketSettings.body.settings.panelTitle).toBe('Somali Hub Support Desk');
+    expect(savedTicketSettings.body.settings.maxOpenPerUser).toBe(3);
+
+    const dbTicket = await botConfigStore.createSupportTicket({
+      guildId: 'guild-dash-1',
+      channelId: 'ch-priv-1',
+      department: 'Technical',
+      subject: 'Music bot setup help',
+      priority: 'NORMAL',
+      creatorDiscordId: 'u-900',
+      creatorUsername: 'Farah',
+    });
+
+    const ticketsOverview = await agentA.get('/api/dashboard/servers/guild-dash-1/tickets');
+    expect(ticketsOverview.status).toBe(200);
+    expect(ticketsOverview.body.stats.open).toBe(1);
+    expect(ticketsOverview.body.tickets.some((t: { id: string }) => t.id === dbTicket.id)).toBe(true);
+
+    // Customer B is strictly blocked from Customer A's Tickets Studio
+    expect((await agentB.get('/api/dashboard/servers/guild-dash-1/tickets')).status).toBe(403);
+    expect(
+      (
+        await agentB
+          .patch(`/api/dashboard/servers/guild-dash-1/tickets/${dbTicket.id}`)
+          .send({ action: 'close' })
+      ).status
+    ).toBe(403);
+
+    // Customer A can reprioritize, close, and reopen tickets live
+    const prioPatch = await agentA
+      .patch(`/api/dashboard/servers/guild-dash-1/tickets/${dbTicket.id}`)
+      .send({ action: 'priority', priority: 'URGENT' });
+    expect(prioPatch.status).toBe(200);
+    expect(prioPatch.body.ticket.priority).toBe('URGENT');
+
+    const closePatch = await agentA
+      .patch(`/api/dashboard/servers/guild-dash-1/tickets/${dbTicket.id}`)
+      .send({ action: 'close', reason: 'Resolved from Web Studio' });
+    expect(closePatch.status).toBe(200);
+    expect(closePatch.body.ticket.status).toBe('CLOSED');
+
+    const reopenPatch = await agentA
+      .patch(`/api/dashboard/servers/guild-dash-1/tickets/${dbTicket.id}`)
+      .send({ action: 'reopen' });
+    expect(reopenPatch.status).toBe(200);
+    expect(reopenPatch.body.ticket.status).toBe('OPEN');
   });
 });

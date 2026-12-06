@@ -30,6 +30,7 @@ import { useAuth } from '../auth/AuthContext';
 import { AiEnginePlayground } from '../components/AiEnginePlayground';
 import { MusicQuranStudio } from '../components/MusicQuranStudio';
 import { ServerBotConfigPanel } from '../components/ServerBotConfigPanel';
+import { TicketsStudioPanel } from '../components/TicketsStudioPanel';
 import { VoiceStatusCard } from '../components/VoiceStatusCard';
 import {
   fetchCustomerDashboardOverview,
@@ -41,7 +42,7 @@ import {
   saveGuildAiSettings,
 } from '../lib/api';
 
-type DashboardTab = 'analytics' | 'media' | 'bots' | 'ai' | 'moderation' | 'community';
+type DashboardTab = 'analytics' | 'media' | 'tickets' | 'bots' | 'ai' | 'moderation' | 'community';
 
 export function DashboardPage() {
   const navigate = useNavigate();
@@ -90,8 +91,10 @@ export function DashboardPage() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadOverview = useCallback(async () => {
-    setLoadingOverview(true);
+  const loadOverview = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoadingOverview(true);
+    }
     setError(null);
     try {
       const data = await fetchCustomerDashboardOverview();
@@ -105,7 +108,9 @@ export function DashboardPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load dashboard.');
     } finally {
-      setLoadingOverview(false);
+      if (!silent) {
+        setLoadingOverview(false);
+      }
     }
   }, []);
 
@@ -443,6 +448,7 @@ export function DashboardPage() {
                       [
                         { id: 'analytics', label: 'Analytics & Usage', icon: BarChart3 },
                         { id: 'media', label: 'Music & Qur’an Studio', icon: Music },
+                        { id: 'tickets', label: 'Tickets Studio', icon: Ticket },
                         { id: 'bots', label: '11 Bot Modules', icon: Bot },
                         { id: 'ai', label: 'AI Settings', icon: Sparkles },
                         { id: 'moderation', label: 'Moderation & Tickets', icon: ShieldAlert },
@@ -904,7 +910,16 @@ export function DashboardPage() {
                     guildName={selectedServer.name}
                     initialMusic={mediaMusicCfg}
                     initialQuran={mediaQuranCfg}
-                    onSaved={() => void loadOverview()}
+                    onSaved={() => void loadOverview(true)}
+                  />
+                )}
+
+                {/* TAB: MODERN CARDOSO TICKETS STUDIO */}
+                {activeTab === 'tickets' && (
+                  <TicketsStudioPanel
+                    guildId={selectedServer.guildId}
+                    guildName={selectedServer.name}
+                    onSaved={() => void loadOverview(true)}
                   />
                 )}
               </>

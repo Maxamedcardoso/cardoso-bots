@@ -7,6 +7,9 @@ import {
   type StorageEngineKind,
   type SupportInquiryInput,
   type SupportInquiryReceipt,
+  type TicketPriority,
+  type TicketRecordSummary,
+  type TicketTranscriptMessage,
 } from '@cardoso/shared';
 import crypto from 'node:crypto';
 import {
@@ -43,6 +46,13 @@ export class PrismaBotConfigStore implements BotConfigStore {
           'ALTER TABLE "Server" ADD COLUMN IF NOT EXISTS "suspendedReason" TEXT',
           'ALTER TABLE "Server" ADD COLUMN IF NOT EXISTS "suspendedAt" TIMESTAMP(3)',
           'ALTER TABLE "Server" ADD COLUMN IF NOT EXISTS "suspendedBy" TEXT',
+          'ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "subject" TEXT NOT NULL DEFAULT \'Support Request\'',
+          'ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "details" TEXT',
+          'ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "priority" TEXT NOT NULL DEFAULT \'NORMAL\'',
+          'ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "creatorUsername" TEXT',
+          'ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "assigneeUsername" TEXT',
+          'ALTER TABLE "SupportTicket" ADD COLUMN IF NOT EXISTS "closeReason" TEXT',
+          'CREATE INDEX IF NOT EXISTS "SupportTicket_guildId_channelId_idx" ON "SupportTicket"("guildId", "channelId")',
         ];
         for (const sql of statements) {
           await this.prisma.$executeRawUnsafe(sql);
@@ -383,5 +393,298 @@ export class PrismaBotConfigStore implements BotConfigStore {
       message: r.message,
       receivedAt: r.receivedAt.toISOString(),
     }));
+  }
+
+  private normalizePriority(raw?: string | null): TicketPriority {
+    const upper = (raw ?? 'NORMAL').toUpperCase();
+    if (upper === 'LOW' || upper === 'HIGH' || upper === 'URGENT') return upper;
+    return 'NORMAL';
+  }
+
+  private toTicketRecord(row: {
+    id: string;
+    guildId: string;
+    channelId: string;
+    creatorDiscordId: string;
+    creatorUsername: string | null;
+    assigneeDiscordId: string | null;
+    assigneeUsername: string | null;
+    department: string;
+    subject: string;
+    details: string | null;
+    priority: string;
+    status: string;
+    feedbackRating: number | null;
+    feedbackComment: string | null;
+    closeReason: string | null;
+    transcript: unknown;
+    createdAt: Date;
+    closedAt: Date | null;
+  }): TicketRecordSummary {
+    const status: TicketRecordSummary['status'] =
+      row.status === 'CLAIMED' ? 'CLAIMED' : row.status === 'CLOSED' || row.status === 'RESOLVED' ? 'CLOSED' : 'OPEN';
+    const transcript = Array.isArray(row.transcript)
+      ? (row.transcript as TicketTranscriptMessage[])
+      : null;
+
+    return {
+      id: row.id,
+      guildId: row.guildId,
+      channelId: row.channelId || null,
+      department: row.department,
+      subject: row.subject || 'Support Request',
+      details: row.details ?? null,
+      priority: this.normalizePriority(row.priority),
+      creatorDiscordId: row.creatorDiscordId,
+      creatorUsername: row.creatorUsername ?? null,
+      assigneeDiscordId: row.assigneeDiscordId ?? null,
+      assigneeUsername: row.assigneeUsername ?? null,
+      status,
+      feedbackRating: row.feedbackRating ?? null,
+      feedbackComment: row.feedbackComment ?? null,
+      closeReason: row.closeReason ?? null,
+      transcript,
+      createdAt: row.createdAt.toISOString(),
+      closedAt: row.closedAt ? row.closedAt.toISOString() : null,
+    };
+  }
+
+  async createSupportTicket(input: {
+    guildId: string;
+    guildName?: string;
+    channelId?: string | null;
+    department: string;
+    subject: string;
+    details?: string | null;
+    priority?: TicketPriority;
+    creatorDiscordId: string;
+    creatorUsername?: string | null;
+  }): Promise<TicketRecordSummary> {
+    await this.ensureServerControlColumns();
+
+    await this.prisma.server.upsert({
+      where: { guildId: input.guildId },
+      create: {
+        guildId: input.guildId,
+        name: input.guildName?.trim() || `Discord Server ${input.guildId}`,
+      },
+      update: input.guildName?.trim() ? { name: input.guildName.trim() } : {},
+    });
+
+    const id = `TKT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const created = await this.prisma.supportTicket.create({
+      data: {
+        id,
+        guildId: input.guildId,
+        channelId: input.channelId?.trim() || '',
+        creatorDiscordId: input.creatorDiscordId,
+        creatorUsername: input.creatorUsername?.trim() || null,
+        department: input.department.trim().slice(0, 48) || 'General',
+        subject: input.subject.trim().slice(0, 200) || 'Support Request',
+        details: input.details?.trim().slice(0, 1500) || null,
+        priority: this.normalizePriority(input.priority),
+        status: 'OPEN',
+      },
+    });
+
+    return this.toTicketRecord(created);
+  }
+
+  async getSupportTicket(guildId: string, ticketId: string): Promise<TicketRecordSummary | null> {
+    await this.ensureServerControlColumns();
+    const target = ticketId.trim();
+    if (!target) return null;
+    const row = await this.prisma.supportTicket.findFirst({
+      where: {
+        guildId,
+        id: { equals: target, mode: 'insensitive' },
+      },
+    });
+    return row ? this.toTicketRecord(row) : null;
+  }
+
+  async getSupportTicketByChannel(
+    guildId: string,
+    channelId: string
+  ): Promise<TicketRecordSummary | null> {
+    await this.ensureServerControlColumns();
+    const cleanChannel = channelId.trim();
+    if (!cleanChannel) return null;
+    const row = await this.prisma.supportTicket.findFirst({
+      where: { guildId, channelId: cleanChannel },
+      orderBy: { createdAt: 'desc' },
+    });
+    return row ? this.toTicketRecord(row) : null;
+  }
+
+  async listSupportTickets(guildId: string, limit = 50): Promise<TicketRecordSummary[]> {
+    await this.ensureServerControlColumns();
+    const rows = await this.prisma.supportTicket.findMany({
+      where: { guildId },
+      orderBy: { createdAt: 'desc' },
+      take: Math.max(1, Math.min(200, limit)),
+    });
+    return rows.map((r) => this.toTicketRecord(r));
+  }
+
+  async listAllOpenSupportTicketCounts(): Promise<Map<string, number>> {
+    await this.ensureServerControlColumns();
+    const grouped = await this.prisma.supportTicket.groupBy({
+      by: ['guildId'],
+      where: {
+        status: { in: ['OPEN', 'CLAIMED'] },
+      },
+      _count: { _all: true },
+    });
+    const map = new Map<string, number>();
+    for (const row of grouped) {
+      map.set(row.guildId, row._count._all);
+    }
+    return map;
+  }
+
+  async countOpenSupportTicketsByUser(
+    guildId: string,
+    creatorDiscordId: string
+  ): Promise<number> {
+    await this.ensureServerControlColumns();
+    return this.prisma.supportTicket.count({
+      where: {
+        guildId,
+        creatorDiscordId,
+        status: { in: ['OPEN', 'CLAIMED'] },
+      },
+    });
+  }
+
+  async claimSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    staffDiscordId: string;
+    staffUsername?: string | null;
+  }): Promise<TicketRecordSummary | null> {
+    await this.ensureServerControlColumns();
+    const existing = await this.prisma.supportTicket.findFirst({
+      where: {
+        guildId: input.guildId,
+        id: { equals: input.ticketId.trim(), mode: 'insensitive' },
+      },
+    });
+    if (!existing || existing.status === 'CLOSED' || existing.status === 'RESOLVED') {
+      return null;
+    }
+    const updated = await this.prisma.supportTicket.update({
+      where: { id: existing.id },
+      data: {
+        assigneeDiscordId: input.staffDiscordId,
+        assigneeUsername: input.staffUsername?.trim() || existing.assigneeUsername,
+        status: 'CLAIMED',
+      },
+    });
+    return this.toTicketRecord(updated);
+  }
+
+  async updateSupportTicketPriority(input: {
+    guildId: string;
+    ticketId: string;
+    priority: TicketPriority;
+  }): Promise<TicketRecordSummary | null> {
+    await this.ensureServerControlColumns();
+    const existing = await this.prisma.supportTicket.findFirst({
+      where: {
+        guildId: input.guildId,
+        id: { equals: input.ticketId.trim(), mode: 'insensitive' },
+      },
+    });
+    if (!existing) return null;
+    const updated = await this.prisma.supportTicket.update({
+      where: { id: existing.id },
+      data: { priority: this.normalizePriority(input.priority) },
+    });
+    return this.toTicketRecord(updated);
+  }
+
+  async reopenSupportTicket(guildId: string, ticketId: string): Promise<TicketRecordSummary | null> {
+    await this.ensureServerControlColumns();
+    const existing = await this.prisma.supportTicket.findFirst({
+      where: {
+        guildId,
+        id: { equals: ticketId.trim(), mode: 'insensitive' },
+      },
+    });
+    if (!existing) return null;
+    const updated = await this.prisma.supportTicket.update({
+      where: { id: existing.id },
+      data: {
+        status: existing.assigneeDiscordId ? 'CLAIMED' : 'OPEN',
+        closedAt: null,
+        closeReason: null,
+      },
+    });
+    return this.toTicketRecord(updated);
+  }
+
+  async closeSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    reason?: string | null;
+    rating?: number | null;
+    feedbackComment?: string | null;
+    transcript?: TicketTranscriptMessage[] | null;
+  }): Promise<TicketRecordSummary | null> {
+    await this.ensureServerControlColumns();
+    const existing = await this.prisma.supportTicket.findFirst({
+      where: {
+        guildId: input.guildId,
+        id: { equals: input.ticketId.trim(), mode: 'insensitive' },
+      },
+    });
+    if (!existing) return null;
+    const updated = await this.prisma.supportTicket.update({
+      where: { id: existing.id },
+      data: {
+        status: 'CLOSED',
+        closedAt: new Date(),
+        ...(input.reason !== undefined
+          ? { closeReason: input.reason?.trim().slice(0, 240) || null }
+          : {}),
+        ...(typeof input.rating === 'number' && input.rating >= 1 && input.rating <= 5
+          ? { feedbackRating: Math.round(input.rating) }
+          : {}),
+        ...(input.feedbackComment !== undefined
+          ? { feedbackComment: input.feedbackComment?.trim().slice(0, 300) || null }
+          : {}),
+        ...(Array.isArray(input.transcript)
+          ? { transcript: input.transcript.slice(-120) as unknown as Prisma.InputJsonValue }
+          : {}),
+      },
+    });
+    return this.toTicketRecord(updated);
+  }
+
+  async rateSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    rating: number;
+    comment?: string | null;
+  }): Promise<TicketRecordSummary | null> {
+    await this.ensureServerControlColumns();
+    const existing = await this.prisma.supportTicket.findFirst({
+      where: {
+        guildId: input.guildId,
+        id: { equals: input.ticketId.trim(), mode: 'insensitive' },
+      },
+    });
+    if (!existing) return null;
+    const updated = await this.prisma.supportTicket.update({
+      where: { id: existing.id },
+      data: {
+        feedbackRating: Math.max(1, Math.min(5, Math.round(input.rating))),
+        ...(input.comment !== undefined
+          ? { feedbackComment: input.comment?.trim().slice(0, 300) || null }
+          : {}),
+      },
+    });
+    return this.toTicketRecord(updated);
   }
 }

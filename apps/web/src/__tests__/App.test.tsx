@@ -1101,4 +1101,261 @@ describe('CARDOSO BOTS Phase 1 & Phase 2 Web Application', () => {
       expect(screen.getByText(/Server "Somali Music Club" has been re-opened/i)).toBeInTheDocument();
     });
   });
+
+  it('renders Modern Tickets Studio tab in /dashboard with live Discord preview, transcript viewer & close/reopen controls', async () => {
+    const user = userEvent.setup();
+    let ticketStatus: 'OPEN' | 'CLOSED' = 'OPEN';
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/auth/me')) {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            user: {
+              id: 'usr_tkt_owner',
+              email: 'owner@cardosobots.org',
+              displayName: 'Somali Owner',
+              role: 'USER',
+              discordAccount: null,
+              createdAt: '2026-12-01T10:00:00.000Z',
+              lastLoginAt: '2026-12-06T07:00:00.000Z',
+            },
+            discordOAuthConfigured: true,
+            discordRedirectUri: 'http://127.0.0.1:4000/api/auth/discord/callback',
+            sessionExpiresAt: '2026-12-12T20:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/dashboard/overview')) {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'usr_tkt_owner',
+              email: 'owner@cardosobots.org',
+              displayName: 'Somali Owner',
+              role: 'USER',
+              discordAccount: null,
+              createdAt: '2026-12-01T10:00:00.000Z',
+              lastLoginAt: '2026-12-06T07:00:00.000Z',
+            },
+            discordConnected: true,
+            storageEngine: 'postgresql-prisma',
+            totals: {
+              serversCount: 1,
+              enabledBotsTotal: 2,
+              commandsExecutedTotal: 15,
+              moderationActionsTotal: 0,
+              openTicketsTotal: ticketStatus === 'OPEN' ? 1 : 0,
+              activeWorkflowsTotal: 0,
+            },
+            servers: [
+              {
+                guildId: 'guild-tkt-ui-1',
+                name: 'Mogadishu Community',
+                iconUrl: null,
+                accessRole: 'OWNER',
+                botPresent: true,
+                inviteUrl: null,
+                enabledBotsCount: 2,
+                commandsCount: 15,
+                moderationCount: 0,
+                openTicketsCount: ticketStatus === 'OPEN' ? 1 : 0,
+              },
+            ],
+            timestamp: '2026-12-06T07:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/dashboard/servers/guild-tkt-ui-1/analytics')) {
+        return new Response(
+          JSON.stringify({
+            guildId: 'guild-tkt-ui-1',
+            guildName: 'Mogadishu Community',
+            periodDays: 7,
+            privacyNotice: 'Privacy-by-Design',
+            summary: {
+              enabledBotsCount: 2,
+              totalCommands: 15,
+              totalModerationActions: 0,
+              totalTickets: 1,
+              openTickets: ticketStatus === 'OPEN' ? 1 : 0,
+              closedTickets: ticketStatus === 'CLOSED' ? 1 : 0,
+              averageTicketRating: 5,
+              trackedMembers: 2,
+              activeWorkflows: 0,
+            },
+            commandsByBot: [],
+            moderationByAction: [],
+            dailyCommands: [],
+            topMembers: [],
+            timestamp: '2026-12-06T07:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/dashboard/servers/guild-tkt-ui-1/ticket-settings') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body ?? '{}'));
+        return new Response(
+          JSON.stringify({
+            settings: body,
+            message: 'CARDOSO TICKETS Studio settings saved and synced live.',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/dashboard/servers/guild-tkt-ui-1/tickets/TKT-ABC123') && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body ?? '{}')) as { action: 'close' | 'reopen' };
+        ticketStatus = body.action === 'close' ? 'CLOSED' : 'OPEN';
+        return new Response(
+          JSON.stringify({
+            guildId: 'guild-tkt-ui-1',
+            ticket: {
+              id: 'TKT-ABC123',
+              guildId: 'guild-tkt-ui-1',
+              department: 'Technical',
+              subject: 'Voice setup help',
+              priority: 'HIGH',
+              creatorDiscordId: 'u-55',
+              creatorUsername: 'Halima',
+              assigneeDiscordId: null,
+              status: ticketStatus,
+              feedbackRating: 5,
+              transcript: [
+                {
+                  authorId: 'u-55',
+                  authorTag: 'Halima',
+                  content: 'Salaan, waxaan u baahanahay caawimaad voice.',
+                  createdAt: '2026-12-06T06:55:00.000Z',
+                },
+              ],
+              createdAt: '2026-12-06T06:50:00.000Z',
+              closedAt: ticketStatus === 'CLOSED' ? '2026-12-06T07:05:00.000Z' : null,
+            },
+            message: `Ticket TKT-ABC123 updated (${ticketStatus}).`,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/dashboard/servers/guild-tkt-ui-1/tickets')) {
+        return new Response(
+          JSON.stringify({
+            guildId: 'guild-tkt-ui-1',
+            guildName: 'Mogadishu Community',
+            storageEngine: 'postgresql-prisma',
+            settings: {
+              enabled: true,
+              departments: 'General, Technical, Reports, Billing',
+              categoryId: '',
+              staffRoleId: '',
+              logChannelId: '',
+              maxOpenPerUser: 2,
+              panelTitle: 'CARDOSO Support Desk',
+              panelDescription: 'Choose a department below to open a private support channel.',
+              welcomeMessage: 'Welcome {user}!',
+              collectFeedback: true,
+            },
+            stats: {
+              total: 1,
+              open: ticketStatus === 'OPEN' ? 1 : 0,
+              claimed: 0,
+              closed: ticketStatus === 'CLOSED' ? 1 : 0,
+              averageRating: 5,
+            },
+            tickets: [
+              {
+                id: 'TKT-ABC123',
+                guildId: 'guild-tkt-ui-1',
+                department: 'Technical',
+                subject: 'Voice setup help',
+                priority: 'HIGH',
+                creatorDiscordId: 'u-55',
+                creatorUsername: 'Halima',
+                assigneeDiscordId: null,
+                status: ticketStatus,
+                feedbackRating: 5,
+                transcript: [
+                  {
+                    authorId: 'u-55',
+                    authorTag: 'Halima',
+                    content: 'Salaan, waxaan u baahanahay caawimaad voice.',
+                    createdAt: '2026-12-06T06:55:00.000Z',
+                  },
+                ],
+                createdAt: '2026-12-06T06:50:00.000Z',
+                closedAt: ticketStatus === 'CLOSED' ? '2026-12-06T07:05:00.000Z' : null,
+              },
+            ],
+            timestamp: '2026-12-06T07:00:00.000Z',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/dashboard/servers/guild-tkt-ui-1/moderation-logs')) {
+        return new Response(JSON.stringify({ guildId: 'guild-tkt-ui-1', total: 0, logs: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/servers/guild-tkt-ui-1/bots')) {
+        return new Response(
+          JSON.stringify({
+            guildId: 'guild-tkt-ui-1',
+            guildName: 'Mogadishu Community',
+            botPresent: true,
+            inviteUrl: null,
+            storageEngine: 'postgresql-prisma',
+            modules: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/servers/guild-tkt-ui-1/activity')) {
+        return new Response(
+          JSON.stringify({
+            guildId: 'guild-tkt-ui-1',
+            moderationLogs: [],
+            tickets: [],
+            leaderboard: [],
+            workflows: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ status: 'ok' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    renderAt('/dashboard');
+    await screen.findByRole('heading', { level: 1, name: /Welcome, Somali Owner/i });
+
+    await user.click(screen.getByRole('tab', { name: /Tickets Studio/i }));
+    expect(await screen.findByText(/CARDOSO TICKETS Studio/i)).toBeInTheDocument();
+    expect(screen.getByText(/Live Discord Preview/i)).toBeInTheDocument();
+    expect(screen.getByText('TKT-ABC123')).toBeInTheDocument();
+
+    // Open archived transcript inline
+    await user.click(screen.getByRole('button', { name: /Transcript \(1\)/i }));
+    expect(
+      await screen.findByText(/Salaan, waxaan u baahanahay caawimaad voice\./i)
+    ).toBeInTheDocument();
+
+    // Close ticket directly from Web Studio
+    await user.click(screen.getByRole('button', { name: /^Close$/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Ticket TKT-ABC123 updated \(CLOSED\)/i)).toBeInTheDocument();
+    });
+
+    // Save Ticket Studio settings
+    await user.click(screen.getByRole('button', { name: /Save Ticket Studio Settings/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(/CARDOSO TICKETS Studio settings saved and synced live\./i)
+      ).toBeInTheDocument();
+    });
+  });
 });

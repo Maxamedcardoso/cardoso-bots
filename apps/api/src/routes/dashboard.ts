@@ -8,7 +8,10 @@ import type {
   CustomerDashboardOverviewResponse,
   DashboardServerSummary,
   GuildAnalyticsResponse,
+  GuildTicketsOverviewResponse,
   ModerationLogEntry,
+  TicketRecordSummary,
+  TicketSettingsInput,
 } from '@cardoso/shared';
 import {
   QURAN_LIVE_RADIOS,
@@ -69,6 +72,66 @@ const moderationActionFilterSchema = z.enum([
   'ANTI_PHISHING',
 ]);
 
+const ticketSettingsSchema = z.object({
+  enabled: z.boolean(),
+  departments: z.string().trim().min(2).max(240),
+  categoryId: z.string().trim().max(32).default(''),
+  staffRoleId: z.string().trim().max(32).default(''),
+  logChannelId: z.string().trim().max(32).default(''),
+  maxOpenPerUser: z.number().int().min(1).max(5),
+  panelTitle: z.string().trim().min(2).max(100),
+  panelDescription: z.string().trim().min(4).max(380),
+  welcomeMessage: z.string().trim().min(4).max(380),
+  collectFeedback: z.boolean(),
+});
+
+const patchTicketSchema = z.object({
+  action: z.enum(['close', 'reopen', 'priority']),
+  reason: z.string().trim().max(240).optional(),
+  priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).optional(),
+});
+
+function mergeGuildTickets(
+  primary: TicketRecordSummary[],
+  secondary: TicketRecordSummary[]
+): TicketRecordSummary[] {
+  const seen = new Set(primary.map((t) => t.id));
+  return [...primary, ...secondary.filter((t) => !seen.has(t.id))].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt)
+  );
+}
+
+function toTicketSettingsInput(
+  mod: { enabled: boolean; config: Record<string, string | number | boolean> } | null
+): TicketSettingsInput {
+  const cfg = mod?.config ?? {};
+  const rawMax = Number(cfg.maxOpenPerUser ?? 2);
+  return {
+    enabled: Boolean(mod?.enabled),
+    departments:
+      typeof cfg.departments === 'string' && cfg.departments.trim()
+        ? cfg.departments.trim()
+        : 'General, Technical, Reports, Billing',
+    categoryId: typeof cfg.categoryId === 'string' ? cfg.categoryId.trim() : '',
+    staffRoleId: typeof cfg.staffRoleId === 'string' ? cfg.staffRoleId.trim() : '',
+    logChannelId: typeof cfg.logChannelId === 'string' ? cfg.logChannelId.trim() : '',
+    maxOpenPerUser: Number.isFinite(rawMax) ? Math.max(1, Math.min(5, Math.round(rawMax))) : 2,
+    panelTitle:
+      typeof cfg.panelTitle === 'string' && cfg.panelTitle.trim()
+        ? cfg.panelTitle.trim()
+        : 'CARDOSO Support Desk',
+    panelDescription:
+      typeof cfg.panelDescription === 'string' && cfg.panelDescription.trim()
+        ? cfg.panelDescription.trim()
+        : 'Choose a department below to open a private support channel with our staff team.',
+    welcomeMessage:
+      typeof cfg.welcomeMessage === 'string' && cfg.welcomeMessage.trim()
+        ? cfg.welcomeMessage.trim()
+        : 'Welcome {user}! Thank you for opening a **{department}** ticket (`{ticketId}`). Staff will reply shortly.',
+    collectFeedback: cfg.collectFeedback !== false,
+  };
+}
+
 export interface DashboardRouterDeps {
   config: ApiConfig;
   authStore: AuthStore;
@@ -105,15 +168,18 @@ export function createDashboardRouter({
       let activeWorkflowsTotal = 0;
 
       for (const guild of guilds) {
-        const [modules, presence, usage, modLogs, tickets, workflows] = await Promise.all([
-          botConfigStore.listGuildModules(guild.guildId),
-          botConfigStore.getServerPresence(guild.guildId),
-          featureStore.listCommandUsage(guild.guildId, 30),
-          featureStore.listModerationLogs(guild.guildId, undefined, 250),
-          featureStore.listTickets(guild.guildId, 250),
-          featureStore.listWorkflows(guild.guildId),
-        ]);
+        const [modules, presence, usage, modLogs, dbTickets, legacyTickets, workflows] =
+          await Promise.all([
+            botConfigStore.listGuildModules(guild.guildId),
+            botConfigStore.getServerPresence(guild.guildId),
+            featureStore.listCommandUsage(guild.guildId, 30),
+            featureStore.listModerationLogs(guild.guildId, undefined, 250),
+            botConfigStore.listSupportTickets(guild.guildId, 200),
+            featureStore.listTickets(guild.guildId, 200),
+            featureStore.listWorkflows(guild.guildId),
+          ]);
 
+        const tickets = mergeGuildTickets(dbTickets, legacyTickets);
         const enabledBotsCount = modules.filter((m) => m.enabled).length;
         const openTicketsCount = tickets.filter((t) => t.status !== 'CLOSED').length;
         const activeWorkflowsCount = workflows.filter((w) => w.enabled).length;
@@ -173,14 +239,18 @@ export function createDashboardRouter({
         const rawDays = Number(req.query.days ?? 7);
         const periodDays = rawDays === 30 ? 30 : 7;
 
-        const [modules, usage, modLogs, tickets, topMembers, workflows] = await Promise.all([
-          botConfigStore.listGuildModules(guild.guildId),
-          featureStore.listCommandUsage(guild.guildId, periodDays),
-          featureStore.listModerationLogs(guild.guildId, undefined, 500),
-          featureStore.listTickets(guild.guildId, 500),
-          featureStore.getLeaderboard(guild.guildId, 10),
-          featureStore.listWorkflows(guild.guildId),
-        ]);
+        const [modules, usage, modLogs, dbTickets, legacyTickets, topMembers, workflows] =
+          await Promise.all([
+            botConfigStore.listGuildModules(guild.guildId),
+            featureStore.listCommandUsage(guild.guildId, periodDays),
+            featureStore.listModerationLogs(guild.guildId, undefined, 500),
+            botConfigStore.listSupportTickets(guild.guildId, 200),
+            featureStore.listTickets(guild.guildId, 200),
+            featureStore.getLeaderboard(guild.guildId, 10),
+            featureStore.listWorkflows(guild.guildId),
+          ]);
+
+        const tickets = mergeGuildTickets(dbTickets, legacyTickets);
 
         const cutoffMs = Date.now() - periodDays * 24 * 60 * 60 * 1000;
         const periodModLogs = modLogs.filter((l) => Date.parse(l.createdAt) >= cutoffMs);
@@ -436,6 +506,174 @@ export function createDashboardRouter({
           guildId: guild.guildId,
           music: musicMod,
           quran: quranMod,
+        });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  // 9. Modern CARDOSO TICKETS Studio Overview (Live PostgreSQL Tickets + Stats + Settings)
+  router.get(
+    '/servers/:guildId/tickets',
+    requireAuth,
+    requireGuildAccess,
+    async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const guild = req.authorizedGuild!;
+        const [ticketMod, dbTickets, legacyTickets] = await Promise.all([
+          botConfigStore.getGuildModule(guild.guildId, 'cardoso-tickets'),
+          botConfigStore.listSupportTickets(guild.guildId, 100),
+          featureStore.listTickets(guild.guildId, 100),
+        ]);
+
+        const tickets = mergeGuildTickets(dbTickets, legacyTickets);
+        const ratings = tickets
+          .map((t) => t.feedbackRating)
+          .filter((r): r is number => typeof r === 'number');
+        const averageRating =
+          ratings.length > 0
+            ? Number((ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(2))
+            : null;
+
+        const payload: GuildTicketsOverviewResponse = {
+          guildId: guild.guildId,
+          guildName: guild.name,
+          storageEngine: botConfigStore.engine,
+          settings: toTicketSettingsInput(ticketMod),
+          stats: {
+            total: tickets.length,
+            open: tickets.filter((t) => t.status === 'OPEN').length,
+            claimed: tickets.filter((t) => t.status === 'CLAIMED').length,
+            closed: tickets.filter((t) => t.status === 'CLOSED').length,
+            averageRating,
+          },
+          tickets,
+          timestamp: new Date().toISOString(),
+        };
+
+        res.json(payload);
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  // 10. Save CARDOSO TICKETS Studio Configuration (Synced via PostgreSQL)
+  router.put(
+    '/servers/:guildId/ticket-settings',
+    requireAuth,
+    requireGuildAccess,
+    async (req: AuthenticatedRequest, res, next) => {
+      const parsed = ticketSettingsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid ticket system settings.',
+          details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+
+      try {
+        const guild = req.authorizedGuild!;
+        const suspension = await botConfigStore.getServerSuspension(guild.guildId);
+        if (suspension.suspended) {
+          res.status(403).json({
+            error: suspension.reason
+              ? `This server is currently suspended by platform administration (${suspension.reason}).`
+              : 'This server is currently suspended by platform administration.',
+          });
+          return;
+        }
+
+        const updated = await botConfigStore.upsertGuildModule({
+          guildId: guild.guildId,
+          guildName: guild.name,
+          botId: 'cardoso-tickets',
+          enabled: parsed.data.enabled,
+          config: {
+            departments: parsed.data.departments,
+            categoryId: parsed.data.categoryId,
+            staffRoleId: parsed.data.staffRoleId,
+            logChannelId: parsed.data.logChannelId,
+            maxOpenPerUser: parsed.data.maxOpenPerUser,
+            panelTitle: parsed.data.panelTitle,
+            panelDescription: parsed.data.panelDescription,
+            welcomeMessage: parsed.data.welcomeMessage,
+            collectFeedback: parsed.data.collectFeedback,
+          },
+          updatedByUserId: req.authUser!.id,
+        });
+
+        res.json({
+          guildId: guild.guildId,
+          module: updated,
+          settings: toTicketSettingsInput(updated),
+          message: 'CARDOSO TICKETS Studio settings saved and synced live.',
+        });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  // 11. Close, Reopen, or Reprioritize a Support Ticket directly from Web Dashboard
+  router.patch(
+    '/servers/:guildId/tickets/:ticketId',
+    requireAuth,
+    requireGuildAccess,
+    async (req: AuthenticatedRequest, res, next) => {
+      const rawTicketId = req.params.ticketId;
+      const ticketId = typeof rawTicketId === 'string' ? rawTicketId.trim() : '';
+      const parsed = patchTicketSchema.safeParse(req.body);
+      if (!ticketId || !parsed.success) {
+        res.status(400).json({
+          error: 'Valid ticketId and action (close, reopen, priority) are required.',
+        });
+        return;
+      }
+
+      try {
+        const guild = req.authorizedGuild!;
+        const suspension = await botConfigStore.getServerSuspension(guild.guildId);
+        if (suspension.suspended) {
+          res.status(403).json({
+            error: suspension.reason
+              ? `This server is currently suspended by platform administration (${suspension.reason}).`
+              : 'This server is currently suspended by platform administration.',
+          });
+          return;
+        }
+
+        let updated: TicketRecordSummary | null = null;
+        if (parsed.data.action === 'close') {
+          updated = await botConfigStore.closeSupportTicket({
+            guildId: guild.guildId,
+            ticketId,
+            reason: parsed.data.reason ?? 'Closed from Web Dashboard',
+          });
+          if (!updated) {
+            updated = await featureStore.closeTicket(guild.guildId, ticketId);
+          }
+        } else if (parsed.data.action === 'reopen') {
+          updated = await botConfigStore.reopenSupportTicket(guild.guildId, ticketId);
+        } else if (parsed.data.action === 'priority') {
+          updated = await botConfigStore.updateSupportTicketPriority({
+            guildId: guild.guildId,
+            ticketId,
+            priority: parsed.data.priority ?? 'NORMAL',
+          });
+        }
+
+        if (!updated) {
+          res.status(404).json({ error: `Ticket ${ticketId} was not found in this server.` });
+          return;
+        }
+
+        res.json({
+          guildId: guild.guildId,
+          ticket: updated,
+          message: `Ticket ${updated.id} updated (${updated.status}).`,
         });
       } catch (error) {
         next(error);
