@@ -272,7 +272,7 @@ export function buildTicketOpenModal(department: string): ModalBuilder {
 
   const priorityInput = new TextInputBuilder()
     .setCustomId('priority')
-    .setLabel('Priority: low, normal, high, urgent (Optional)')
+    .setLabel('Priority (low / normal / high / urgent)')
     .setPlaceholder('normal')
     .setValue('normal')
     .setStyle(TextInputStyle.Short)
@@ -294,7 +294,7 @@ export function buildTicketCloseModal(ticketId: string): ModalBuilder {
 
   const reasonInput = new TextInputBuilder()
     .setCustomId('reason')
-    .setLabel('Close Reason / Sababta Xiridda (Optional)')
+    .setLabel('Close Reason / Sababta Xiridda')
     .setPlaceholder('Issue resolved, answered, duplicate, etc.')
     .setStyle(TextInputStyle.Short)
     .setRequired(false)

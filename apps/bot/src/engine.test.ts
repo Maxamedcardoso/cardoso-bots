@@ -6,7 +6,15 @@ import { createLogger, FileBotConfigStore, FileFeatureDataStore } from '@cardoso
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadBotConfig } from './config.js';
 import { createCatalogModulePlugins } from './modules/createDefaultModules.js';
-import { buildTicketTranscriptHtml, parseDepartments } from './tickets/ticketUi.js';
+import {
+  buildTicketCloseModal,
+  buildTicketControlButtons,
+  buildTicketLauncherComponents,
+  buildTicketOpenModal,
+  buildTicketRatingRow,
+  buildTicketTranscriptHtml,
+  parseDepartments,
+} from './tickets/ticketUi.js';
 import { ModularBotRegistry } from './registry/moduleRegistry.js';
 import type {
   CommandInteractionLike,
@@ -870,11 +878,20 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     await registry.dispatchCommand(reopenRes.interaction);
     expect(reopenRes.replies[0]?.content).toContain('reopened');
 
-    // 7. Department styling & XSS-safe HTML transcript generation
+    // 7. Department styling, Discord.js schema validation (.toJSON()), & XSS-safe HTML transcript
     const depts = parseDepartments('Technical, Reports, Billing, General');
     expect(depts.map((d) => d.emoji)).toEqual(['🛠️', '🚨', '💳', '💬']);
 
+    // Validates Discord API strict character-length rules (<=45 chars labels/titles, <=100 customIds)
+    expect(() => buildTicketOpenModal('Technical').toJSON()).not.toThrow();
+    expect(() => buildTicketOpenModal('Very Long Custom Support Department Name').toJSON()).not.toThrow();
+    expect(() => buildTicketCloseModal(ticketId).toJSON()).not.toThrow();
+    expect(() => buildTicketLauncherComponents(depts, 'dropdown').map((r) => r.toJSON())).not.toThrow();
+    expect(() => buildTicketLauncherComponents(depts, 'buttons').map((r) => r.toJSON())).not.toThrow();
+    expect(() => buildTicketRatingRow(ticketId).toJSON()).not.toThrow();
+
     const tkt = (await store.getSupportTicket(guildId, ticketId))!;
+    expect(() => buildTicketControlButtons(tkt).toJSON()).not.toThrow();
     const html = buildTicketTranscriptHtml(tkt, 'Cardoso Guild', [
       {
         authorId: 'u1',
