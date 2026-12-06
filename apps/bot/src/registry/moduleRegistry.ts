@@ -275,7 +275,11 @@ export class ModularBotRegistry {
       (cmdName === 'ticket' &&
         (subCmd === 'setup' ||
           subCmd === 'panel' ||
+          subCmd === 'check' ||
+          subCmd === 'test' ||
           subCmd === 'open' ||
+          subCmd === 'note' ||
+          subCmd === 'notes' ||
           subCmd === 'list' ||
           subCmd === 'transcript'));
 

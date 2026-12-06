@@ -26,6 +26,7 @@ enum GuildAccessRole {
 enum TicketStatus {
   OPEN
   CLAIMED
+  PENDING
   RESOLVED
   CLOSED
 }
@@ -259,24 +260,37 @@ model ModerationLog {
 }
 
 model SupportTicket {
-  id                 String       @id @default(cuid())
-  guildId            String
-  channelId          String       @default("")
-  creatorDiscordId   String
-  creatorUsername    String?
-  assigneeDiscordId  String?
-  assigneeUsername   String?
-  department         String       @default("General")
-  subject            String       @default("Support Request")
-  details            String?
-  priority           String       @default("NORMAL")
-  status             TicketStatus @default(OPEN)
-  feedbackRating     Int?
-  feedbackComment    String?
-  closeReason        String?
-  transcript         Json?
-  createdAt          DateTime     @default(now())
-  closedAt           DateTime?
+  id                   String       @id @default(cuid())
+  ticketNumber         Int          @default(0)
+  guildId              String
+  channelId            String       @default("")
+  controlMessageId     String?
+  creatorDiscordId     String
+  creatorUsername      String?
+  assigneeDiscordId    String?
+  assigneeUsername     String?
+  department           String       @default("Caawinaad")
+  departmentId         String?
+  formType             String       @default("general")
+  subject              String       @default("Support Request")
+  details              String?
+  reportedTarget       String?
+  reportReason         String?
+  evidenceUrl          String?
+  priority             String       @default("NORMAL")
+  status               TicketStatus @default(OPEN)
+  feedbackRating       Int?
+  feedbackComment      String?
+  closeReason          String?
+  staffNotes           Json?
+  activityLog          Json?
+  transcript           Json?
+  firstResponseAt      DateTime?
+  lastActivityAt       DateTime?
+  inactivityRemindedAt DateTime?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  closedAt             DateTime?
 
   server Server @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
 

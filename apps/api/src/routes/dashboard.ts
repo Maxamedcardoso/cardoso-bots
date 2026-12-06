@@ -10,6 +10,11 @@ import type {
   GuildAnalyticsResponse,
   GuildTicketsOverviewResponse,
   ModerationLogEntry,
+  TicketAnalyticsSummary,
+  TicketDepartmentConfig,
+  TicketFaqItem,
+  TicketLanguage,
+  TicketPanelConfig,
   TicketRecordSummary,
   TicketSettingsInput,
 } from '@cardoso/shared';
@@ -72,24 +77,121 @@ const moderationActionFilterSchema = z.enum([
   'ANTI_PHISHING',
 ]);
 
+const departmentItemSchema = z.object({
+  id: z.string().trim().min(1).max(32),
+  name: z.string().trim().min(1).max(32),
+  emoji: z.string().trim().min(1).max(16),
+  description: z.string().trim().min(1).max(100),
+  formType: z.enum(['general', 'report-player', 'report-leader', 'report-admin']),
+  categoryId: z.string().trim().max(32).optional(),
+  staffRoleId: z.string().trim().max(32).optional(),
+  channelPrefix: z.string().trim().max(24).optional(),
+  restrictedToHighStaff: z.boolean().optional(),
+});
+
+const panelItemSchema = z.object({
+  id: z.string().trim().min(1).max(32),
+  name: z.string().trim().min(1).max(60),
+  title: z.string().trim().min(2).max(100),
+  description: z.string().trim().min(2).max(450),
+  colorHex: z.string().trim().regex(/^#?[0-9a-fA-F]{6}$/).default('#7c3aed'),
+  style: z.enum(['dropdown', 'buttons']).default('dropdown'),
+  departmentIds: z.array(z.string().trim().min(1).max(32)).max(10),
+  channelId: z.string().trim().max(32).optional(),
+  messageId: z.string().trim().max(32).optional(),
+  updatedAt: z.string().trim().max(40).optional(),
+});
+
+const faqItemSchema = z.object({
+  id: z.string().trim().min(1).max(32),
+  trigger: z.string().trim().min(2).max(120),
+  question: z.string().trim().min(2).max(140),
+  answer: z.string().trim().min(2).max(600),
+});
+
 const ticketSettingsSchema = z.object({
   enabled: z.boolean(),
-  departments: z.string().trim().min(2).max(240),
+  language: z.enum(['en', 'so', 'ar']).default('en'),
+  departments: z.string().trim().min(2).max(300),
+  customDepartments: z.array(departmentItemSchema).max(10).optional(),
+  panels: z.array(panelItemSchema).max(8).optional(),
+  faqs: z.array(faqItemSchema).max(15).optional(),
   categoryId: z.string().trim().max(32).default(''),
   staffRoleId: z.string().trim().max(32).default(''),
+  highStaffRoleId: z.string().trim().max(32).optional().default(''),
   logChannelId: z.string().trim().max(32).default(''),
   maxOpenPerUser: z.number().int().min(1).max(5),
+  channelNamingPattern: z.string().trim().max(64).optional().default('🎫-{dept}-{num}'),
   panelTitle: z.string().trim().min(2).max(100),
-  panelDescription: z.string().trim().min(4).max(380),
-  welcomeMessage: z.string().trim().min(4).max(380),
+  panelDescription: z.string().trim().min(4).max(480),
+  panelColorHex: z
+    .string()
+    .trim()
+    .regex(/^#?[0-9a-fA-F]{6}$/)
+    .optional()
+    .default('#7c3aed'),
+  welcomeMessage: z.string().trim().min(4).max(480),
   collectFeedback: z.boolean(),
+  inactivityReminderHours: z.number().int().min(0).max(168).optional().default(0),
+  autoCloseHours: z.number().int().min(0).max(336).optional().default(0),
+  aiAssistEnabled: z.boolean().optional().default(false),
+  aiAssistConsentAccepted: z.boolean().optional().default(false),
 });
 
 const patchTicketSchema = z.object({
-  action: z.enum(['close', 'reopen', 'priority']),
+  action: z.enum(['close', 'reopen', 'priority', 'pending', 'unclaim', 'transfer', 'note']),
   reason: z.string().trim().max(240).optional(),
   priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).optional(),
+  department: z.string().trim().min(1).max(48).optional(),
+  noteText: z.string().trim().min(2).max(800).optional(),
 });
+
+const DEFAULT_DEPARTMENTS_API: TicketDepartmentConfig[] = [
+  {
+    id: 'caawinaad',
+    name: 'Caawinaad',
+    emoji: '🎫',
+    description: 'General support and questions',
+    formType: 'general',
+    channelPrefix: 'caawinaad',
+  },
+  {
+    id: 'report-player',
+    name: 'Report Player',
+    emoji: '🚨',
+    description: 'Report a player',
+    formType: 'report-player',
+    channelPrefix: 'report-player',
+  },
+  {
+    id: 'report-leader',
+    name: 'Report Leader',
+    emoji: '🛡️',
+    description: 'Report a server leader',
+    formType: 'report-leader',
+    channelPrefix: 'report-leader',
+    restrictedToHighStaff: true,
+  },
+  {
+    id: 'report-admin',
+    name: 'Report Admin',
+    emoji: '⚠️',
+    description: 'Report an administrator',
+    formType: 'report-admin',
+    channelPrefix: 'report-admin',
+    restrictedToHighStaff: true,
+  },
+];
+
+function safeParseJson<T>(raw: unknown): T[] | undefined {
+  if (typeof raw !== 'string' || !raw.trim()) return undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function mergeGuildTickets(
   primary: TicketRecordSummary[],
@@ -101,34 +203,139 @@ function mergeGuildTickets(
   );
 }
 
+function computeTicketAnalytics(tickets: TicketRecordSummary[]): TicketAnalyticsSummary {
+  const ratings = tickets
+    .map((t) => t.feedbackRating)
+    .filter((r): r is number => typeof r === 'number');
+  const averageRating =
+    ratings.length > 0
+      ? Number((ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(2))
+      : null;
+
+  const firstResponseMins: number[] = [];
+  const resolutionMins: number[] = [];
+  const deptMap = new Map<string, { total: number; open: number }>();
+  const staffMap = new Map<string, { staffUsername: string; handledCount: number; activeCount: number }>();
+
+  for (const t of tickets) {
+    const dept = deptMap.get(t.department) ?? { total: 0, open: 0 };
+    dept.total += 1;
+    if (t.status !== 'CLOSED') dept.open += 1;
+    deptMap.set(t.department, dept);
+
+    if (t.assigneeDiscordId) {
+      const st = staffMap.get(t.assigneeDiscordId) ?? {
+        staffUsername: t.assigneeUsername || t.assigneeDiscordId,
+        handledCount: 0,
+        activeCount: 0,
+      };
+      st.handledCount += 1;
+      if (t.status !== 'CLOSED') st.activeCount += 1;
+      if (t.assigneeUsername) st.staffUsername = t.assigneeUsername;
+      staffMap.set(t.assigneeDiscordId, st);
+    }
+
+    const createdMs = Date.parse(t.createdAt);
+    if (Number.isFinite(createdMs)) {
+      if (t.firstResponseAt) {
+        const respMs = Date.parse(t.firstResponseAt);
+        if (Number.isFinite(respMs) && respMs >= createdMs) {
+          firstResponseMins.push((respMs - createdMs) / 60_000);
+        }
+      }
+      if (t.closedAt) {
+        const closeMs = Date.parse(t.closedAt);
+        if (Number.isFinite(closeMs) && closeMs >= createdMs) {
+          resolutionMins.push((closeMs - createdMs) / 60_000);
+        }
+      }
+    }
+  }
+
+  return {
+    total: tickets.length,
+    open: tickets.filter((t) => t.status === 'OPEN').length,
+    claimed: tickets.filter((t) => t.status === 'CLAIMED').length,
+    pending: tickets.filter((t) => t.status === 'PENDING').length,
+    closed: tickets.filter((t) => t.status === 'CLOSED').length,
+    averageRating,
+    ratingsCount: ratings.length,
+    avgFirstResponseMinutes:
+      firstResponseMins.length > 0
+        ? Math.round(firstResponseMins.reduce((a, b) => a + b, 0) / firstResponseMins.length)
+        : null,
+    avgResolutionMinutes:
+      resolutionMins.length > 0
+        ? Math.round(resolutionMins.reduce((a, b) => a + b, 0) / resolutionMins.length)
+        : null,
+    byDepartment: Array.from(deptMap.entries())
+      .map(([department, counts]) => ({ department, ...counts }))
+      .sort((a, b) => b.total - a.total),
+    staffLeaderboard: Array.from(staffMap.entries())
+      .map(([staffDiscordId, info]) => ({ staffDiscordId, ...info }))
+      .sort((a, b) => b.handledCount - a.handledCount)
+      .slice(0, 10),
+  };
+}
+
 function toTicketSettingsInput(
   mod: { enabled: boolean; config: Record<string, string | number | boolean> } | null
 ): TicketSettingsInput {
   const cfg = mod?.config ?? {};
   const rawMax = Number(cfg.maxOpenPerUser ?? 2);
+  const rawLang = typeof cfg.language === 'string' ? cfg.language.trim().toLowerCase() : 'en';
+  const language: TicketLanguage = rawLang === 'so' || rawLang === 'ar' ? rawLang : 'en';
+  const customDepartments = safeParseJson<TicketDepartmentConfig>(cfg.departmentsJson);
+  const panels = safeParseJson<TicketPanelConfig>(cfg.panelsJson);
+  const faqs = safeParseJson<TicketFaqItem>(cfg.faqsJson);
+
   return {
     enabled: Boolean(mod?.enabled),
+    language,
     departments:
       typeof cfg.departments === 'string' && cfg.departments.trim()
         ? cfg.departments.trim()
-        : 'General, Technical, Reports, Billing',
+        : 'Caawinaad, Report Player, Report Leader, Report Admin',
+    customDepartments:
+      customDepartments && customDepartments.length > 0
+        ? customDepartments
+        : DEFAULT_DEPARTMENTS_API,
+    panels: panels ?? [],
+    faqs: faqs ?? [],
     categoryId: typeof cfg.categoryId === 'string' ? cfg.categoryId.trim() : '',
     staffRoleId: typeof cfg.staffRoleId === 'string' ? cfg.staffRoleId.trim() : '',
+    highStaffRoleId: typeof cfg.highStaffRoleId === 'string' ? cfg.highStaffRoleId.trim() : '',
     logChannelId: typeof cfg.logChannelId === 'string' ? cfg.logChannelId.trim() : '',
     maxOpenPerUser: Number.isFinite(rawMax) ? Math.max(1, Math.min(5, Math.round(rawMax))) : 2,
+    channelNamingPattern:
+      typeof cfg.channelNamingPattern === 'string' && cfg.channelNamingPattern.trim()
+        ? cfg.channelNamingPattern.trim()
+        : '🎫-{dept}-{num}',
     panelTitle:
       typeof cfg.panelTitle === 'string' && cfg.panelTitle.trim()
         ? cfg.panelTitle.trim()
-        : 'CARDOSO Support Desk',
+        : 'CARDOSO TICKETS — Professional Support System',
     panelDescription:
       typeof cfg.panelDescription === 'string' && cfg.panelDescription.trim()
         ? cfg.panelDescription.trim()
-        : 'Choose a department below to open a private support channel with our staff team.',
+        : 'Support Made Simple. Communities Made Stronger. Choose a department below to open a private support ticket with our staff team.',
+    panelColorHex:
+      typeof cfg.panelColorHex === 'string' && cfg.panelColorHex.trim()
+        ? cfg.panelColorHex.trim()
+        : '#7c3aed',
     welcomeMessage:
       typeof cfg.welcomeMessage === 'string' && cfg.welcomeMessage.trim()
         ? cfg.welcomeMessage.trim()
-        : 'Welcome {user}! Thank you for opening a **{department}** ticket (`{ticketId}`). Staff will reply shortly.',
+        : 'Welcome {user}! Your **{department}** ticket (`{ticketId}`) is now open. Our staff team has been notified and will assist you shortly.',
     collectFeedback: cfg.collectFeedback !== false,
+    inactivityReminderHours: Number.isFinite(Number(cfg.inactivityReminderHours))
+      ? Math.max(0, Math.min(168, Math.round(Number(cfg.inactivityReminderHours))))
+      : 0,
+    autoCloseHours: Number.isFinite(Number(cfg.autoCloseHours))
+      ? Math.max(0, Math.min(336, Math.round(Number(cfg.autoCloseHours))))
+      : 0,
+    aiAssistEnabled: cfg.aiAssistEnabled === true,
+    aiAssistConsentAccepted: cfg.aiAssistConsentAccepted === true,
   };
 }
 
@@ -528,26 +735,13 @@ export function createDashboardRouter({
         ]);
 
         const tickets = mergeGuildTickets(dbTickets, legacyTickets);
-        const ratings = tickets
-          .map((t) => t.feedbackRating)
-          .filter((r): r is number => typeof r === 'number');
-        const averageRating =
-          ratings.length > 0
-            ? Number((ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(2))
-            : null;
 
         const payload: GuildTicketsOverviewResponse = {
           guildId: guild.guildId,
           guildName: guild.name,
           storageEngine: botConfigStore.engine,
           settings: toTicketSettingsInput(ticketMod),
-          stats: {
-            total: tickets.length,
-            open: tickets.filter((t) => t.status === 'OPEN').length,
-            claimed: tickets.filter((t) => t.status === 'CLAIMED').length,
-            closed: tickets.filter((t) => t.status === 'CLOSED').length,
-            averageRating,
-          },
+          stats: computeTicketAnalytics(tickets),
           tickets,
           timestamp: new Date().toISOString(),
         };
@@ -559,7 +753,7 @@ export function createDashboardRouter({
     }
   );
 
-  // 10. Save CARDOSO TICKETS Studio Configuration (Synced via PostgreSQL)
+  // 10. Save CARDOSO TICKETS Studio Configuration (Multi-panel, Departments, Language, Automation & Privacy-gated AI)
   router.put(
     '/servers/:guildId/ticket-settings',
     requireAuth,
@@ -570,6 +764,14 @@ export function createDashboardRouter({
         res.status(400).json({
           error: 'Invalid ticket system settings.',
           details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+
+      if (parsed.data.aiAssistEnabled && !parsed.data.aiAssistConsentAccepted) {
+        res.status(400).json({
+          error:
+            'Explicit privacy consent must be accepted before enabling optional AI support assistance.',
         });
         return;
       }
@@ -586,21 +788,44 @@ export function createDashboardRouter({
           return;
         }
 
+        const customDepartmentsJson = parsed.data.customDepartments
+          ? JSON.stringify(parsed.data.customDepartments)
+          : '';
+        const panelsJson = parsed.data.panels ? JSON.stringify(parsed.data.panels) : '';
+        const faqsJson = parsed.data.faqs ? JSON.stringify(parsed.data.faqs) : '';
+        const normalizedDepartmentsCsv =
+          parsed.data.customDepartments && parsed.data.customDepartments.length > 0
+            ? parsed.data.customDepartments.map((d) => d.name).join(', ')
+            : parsed.data.departments;
+
         const updated = await botConfigStore.upsertGuildModule({
           guildId: guild.guildId,
           guildName: guild.name,
           botId: 'cardoso-tickets',
           enabled: parsed.data.enabled,
           config: {
-            departments: parsed.data.departments,
+            language: parsed.data.language,
+            departments: normalizedDepartmentsCsv.slice(0, 300),
+            departmentsJson: customDepartmentsJson.slice(0, 8000),
+            panelsJson: panelsJson.slice(0, 8000),
+            faqsJson: faqsJson.slice(0, 6000),
             categoryId: parsed.data.categoryId,
             staffRoleId: parsed.data.staffRoleId,
+            highStaffRoleId: parsed.data.highStaffRoleId ?? '',
             logChannelId: parsed.data.logChannelId,
             maxOpenPerUser: parsed.data.maxOpenPerUser,
+            channelNamingPattern: parsed.data.channelNamingPattern || '🎫-{dept}-{num}',
             panelTitle: parsed.data.panelTitle,
             panelDescription: parsed.data.panelDescription,
+            panelColorHex: parsed.data.panelColorHex?.startsWith('#')
+              ? parsed.data.panelColorHex
+              : `#${parsed.data.panelColorHex || '7c3aed'}`,
             welcomeMessage: parsed.data.welcomeMessage,
             collectFeedback: parsed.data.collectFeedback,
+            inactivityReminderHours: parsed.data.inactivityReminderHours ?? 0,
+            autoCloseHours: parsed.data.autoCloseHours ?? 0,
+            aiAssistEnabled: parsed.data.aiAssistEnabled ?? false,
+            aiAssistConsentAccepted: parsed.data.aiAssistConsentAccepted ?? false,
           },
           updatedByUserId: req.authUser!.id,
         });
@@ -617,7 +842,7 @@ export function createDashboardRouter({
     }
   );
 
-  // 11. Close, Reopen, or Reprioritize a Support Ticket directly from Web Dashboard
+  // 11. Full Staff Lifecycle Actions directly from Web Dashboard (close, reopen, priority, pending, unclaim, transfer, note)
   router.patch(
     '/servers/:guildId/tickets/:ticketId',
     requireAuth,
@@ -628,7 +853,8 @@ export function createDashboardRouter({
       const parsed = patchTicketSchema.safeParse(req.body);
       if (!ticketId || !parsed.success) {
         res.status(400).json({
-          error: 'Valid ticketId and action (close, reopen, priority) are required.',
+          error:
+            'Valid ticketId and action (close, reopen, priority, pending, unclaim, transfer, note) are required.',
         });
         return;
       }
@@ -645,24 +871,63 @@ export function createDashboardRouter({
           return;
         }
 
+        const actorId = req.authUser!.id;
+        const actorName = req.authUser!.displayName;
         let updated: TicketRecordSummary | null = null;
+
         if (parsed.data.action === 'close') {
           updated = await botConfigStore.closeSupportTicket({
             guildId: guild.guildId,
             ticketId,
             reason: parsed.data.reason ?? 'Closed from Web Dashboard',
+            actorDiscordId: actorId,
+            actorUsername: actorName,
           });
           if (!updated) {
             updated = await featureStore.closeTicket(guild.guildId, ticketId);
           }
         } else if (parsed.data.action === 'reopen') {
-          updated = await botConfigStore.reopenSupportTicket(guild.guildId, ticketId);
+          updated = await botConfigStore.reopenSupportTicket(guild.guildId, ticketId, actorId, actorName);
         } else if (parsed.data.action === 'priority') {
           updated = await botConfigStore.updateSupportTicketPriority({
             guildId: guild.guildId,
             ticketId,
             priority: parsed.data.priority ?? 'NORMAL',
+            actorDiscordId: actorId,
+            actorUsername: actorName,
           });
+        } else if (parsed.data.action === 'pending') {
+          updated = await botConfigStore.setSupportTicketStatus({
+            guildId: guild.guildId,
+            ticketId,
+            status: 'PENDING',
+            actorDiscordId: actorId,
+            actorUsername: actorName,
+          });
+        } else if (parsed.data.action === 'unclaim') {
+          updated = await botConfigStore.unclaimSupportTicket({
+            guildId: guild.guildId,
+            ticketId,
+            actorDiscordId: actorId,
+            actorUsername: actorName,
+          });
+        } else if (parsed.data.action === 'transfer' && parsed.data.department) {
+          updated = await botConfigStore.transferSupportTicket({
+            guildId: guild.guildId,
+            ticketId,
+            department: parsed.data.department,
+            actorDiscordId: actorId,
+            actorUsername: actorName,
+          });
+        } else if (parsed.data.action === 'note' && parsed.data.noteText) {
+          const added = await botConfigStore.addSupportTicketNote({
+            guildId: guild.guildId,
+            ticketId,
+            authorDiscordId: actorId,
+            authorUsername: actorName,
+            content: parsed.data.noteText,
+          });
+          updated = added?.ticket ?? null;
         }
 
         if (!updated) {

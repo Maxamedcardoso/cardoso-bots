@@ -888,9 +888,11 @@ export async function updateGuildTicketAction(
   guildId: string,
   ticketId: string,
   input: {
-    action: 'close' | 'reopen' | 'priority';
+    action: 'close' | 'reopen' | 'priority' | 'pending' | 'unclaim' | 'transfer' | 'note';
     reason?: string;
     priority?: TicketPriority;
+    department?: string;
+    noteText?: string;
   }
 ): Promise<{ ticket: TicketRecordSummary; message: string }> {
   const response = await fetch(

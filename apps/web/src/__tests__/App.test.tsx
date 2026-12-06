@@ -1247,22 +1247,36 @@ describe('CARDOSO BOTS Phase 1 & Phase 2 Web Application', () => {
             storageEngine: 'postgresql-prisma',
             settings: {
               enabled: true,
-              departments: 'General, Technical, Reports, Billing',
+              language: 'en',
+              departments: 'Caawinaad, Report Player, Report Leader, Report Admin',
               categoryId: '',
               staffRoleId: '',
+              highStaffRoleId: '',
               logChannelId: '',
               maxOpenPerUser: 2,
-              panelTitle: 'CARDOSO Support Desk',
+              channelNamingPattern: '🎫-{dept}-{num}',
+              panelTitle: 'CARDOSO TICKETS',
               panelDescription: 'Choose a department below to open a private support channel.',
+              panelColorHex: '#7c3aed',
               welcomeMessage: 'Welcome {user}!',
               collectFeedback: true,
+              inactivityReminderHours: 0,
+              autoCloseHours: 0,
+              aiAssistEnabled: false,
+              aiAssistConsentAccepted: false,
             },
             stats: {
               total: 1,
               open: ticketStatus === 'OPEN' ? 1 : 0,
               claimed: 0,
+              pending: 0,
               closed: ticketStatus === 'CLOSED' ? 1 : 0,
               averageRating: 5,
+              ratingsCount: 1,
+              avgFirstResponseMinutes: 4,
+              avgResolutionMinutes: 15,
+              byDepartment: [{ department: 'Technical', total: 1, open: ticketStatus === 'OPEN' ? 1 : 0 }],
+              staffLeaderboard: [],
             },
             tickets: [
               {
@@ -1337,6 +1351,17 @@ describe('CARDOSO BOTS Phase 1 & Phase 2 Web Application', () => {
     expect(await screen.findByText(/CARDOSO TICKETS Studio/i)).toBeInTheDocument();
     expect(screen.getByText(/Live Discord Preview/i)).toBeInTheDocument();
     expect(screen.getByText('TKT-ABC123')).toBeInTheDocument();
+
+    // Inspect new v2 Studio sub-tabs (Departments, Automation/Privacy-gated AI) & Staff-Only Notes drawer
+    await user.click(screen.getByRole('button', { name: /Departments \(4\)/i }));
+    expect(screen.getByDisplayValue('Caawinaad')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Report Admin')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Automation, FAQ & AI/i }));
+    expect(screen.getByText(/Optional Staff AI Assist/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Notes \(0\)/i }));
+    expect(screen.getByText(/Staff-Only Internal Notes/i)).toBeInTheDocument();
 
     // Open archived transcript inline
     await user.click(screen.getByRole('button', { name: /Transcript \(1\)/i }));

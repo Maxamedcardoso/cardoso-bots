@@ -33,6 +33,7 @@ export interface BotConfigOption {
   type: 'boolean' | 'select' | 'string' | 'number';
   defaultValue: string;
   description: string;
+  maxLength?: number;
 }
 
 export interface BotDefinition {
@@ -254,47 +255,142 @@ export interface ModerationLogEntry {
 }
 
 export type TicketPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+export type TicketStatusKind = 'OPEN' | 'CLAIMED' | 'PENDING' | 'CLOSED';
+export type TicketLanguage = 'en' | 'so' | 'ar';
+export type TicketFormType = 'general' | 'report-player' | 'report-leader' | 'report-admin';
 
 export interface TicketTranscriptMessage {
   authorId: string;
   authorTag: string;
   isBot?: boolean;
   content: string;
+  attachments?: string[];
   createdAt: string;
+}
+
+export interface TicketStaffNote {
+  id: string;
+  authorDiscordId: string;
+  authorUsername: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface TicketActivityEntry {
+  action: string;
+  actorDiscordId: string;
+  actorUsername?: string | null;
+  detail: string;
+  createdAt: string;
+}
+
+export interface TicketDepartmentConfig {
+  id: string;
+  name: string;
+  emoji: string;
+  description: string;
+  formType: TicketFormType;
+  categoryId?: string;
+  staffRoleId?: string;
+  channelPrefix?: string;
+  restrictedToHighStaff?: boolean;
+}
+
+export interface TicketPanelConfig {
+  id: string;
+  name: string;
+  title: string;
+  description: string;
+  colorHex: string;
+  style: 'dropdown' | 'buttons';
+  departmentIds: string[];
+  channelId?: string;
+  messageId?: string;
+  updatedAt?: string;
+}
+
+export interface TicketFaqItem {
+  id: string;
+  trigger: string;
+  question: string;
+  answer: string;
 }
 
 export interface TicketRecordSummary {
   id: string;
+  ticketNumber?: number;
   guildId: string;
   channelId?: string | null;
+  controlMessageId?: string | null;
   department: string;
+  departmentId?: string | null;
+  formType?: TicketFormType;
   subject: string;
   details?: string | null;
+  reportedTarget?: string | null;
+  reportReason?: string | null;
+  evidenceUrl?: string | null;
   priority?: TicketPriority;
   creatorDiscordId: string;
   creatorUsername?: string | null;
   assigneeDiscordId: string | null;
   assigneeUsername?: string | null;
-  status: 'OPEN' | 'CLAIMED' | 'CLOSED';
+  status: TicketStatusKind;
   feedbackRating: number | null;
   feedbackComment?: string | null;
   closeReason?: string | null;
+  staffNotes?: TicketStaffNote[];
+  activityLog?: TicketActivityEntry[];
   transcript?: TicketTranscriptMessage[] | null;
+  firstResponseAt?: string | null;
+  lastActivityAt?: string | null;
+  inactivityRemindedAt?: string | null;
   createdAt: string;
+  updatedAt?: string | null;
   closedAt: string | null;
 }
 
 export interface TicketSettingsInput {
   enabled: boolean;
+  language: TicketLanguage;
   departments: string;
+  customDepartments?: TicketDepartmentConfig[];
+  panels?: TicketPanelConfig[];
+  faqs?: TicketFaqItem[];
   categoryId: string;
   staffRoleId: string;
+  highStaffRoleId?: string;
   logChannelId: string;
   maxOpenPerUser: number;
+  channelNamingPattern?: string;
   panelTitle: string;
   panelDescription: string;
+  panelColorHex?: string;
   welcomeMessage: string;
   collectFeedback: boolean;
+  inactivityReminderHours?: number;
+  autoCloseHours?: number;
+  aiAssistEnabled?: boolean;
+  aiAssistConsentAccepted?: boolean;
+}
+
+export interface TicketAnalyticsSummary {
+  total: number;
+  open: number;
+  claimed: number;
+  pending: number;
+  closed: number;
+  averageRating: number | null;
+  ratingsCount: number;
+  avgFirstResponseMinutes: number | null;
+  avgResolutionMinutes: number | null;
+  byDepartment: Array<{ department: string; total: number; open: number }>;
+  staffLeaderboard: Array<{
+    staffDiscordId: string;
+    staffUsername: string;
+    handledCount: number;
+    activeCount: number;
+  }>;
 }
 
 export interface GuildTicketsOverviewResponse {
@@ -302,13 +398,7 @@ export interface GuildTicketsOverviewResponse {
   guildName: string;
   storageEngine: StorageEngineKind;
   settings: TicketSettingsInput;
-  stats: {
-    total: number;
-    open: number;
-    claimed: number;
-    closed: number;
-    averageRating: number | null;
-  };
+  stats: TicketAnalyticsSummary;
   tickets: TicketRecordSummary[];
   timestamp: string;
 }

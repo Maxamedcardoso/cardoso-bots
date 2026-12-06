@@ -152,29 +152,97 @@ describe('CARDOSO BOTS Phase 6 Customer Dashboard & Tenant Isolation API', () =>
     const afterPurge = await agentA.get('/api/dashboard/servers/guild-dash-1/moderation-logs');
     expect(afterPurge.body.total).toBe(0);
 
-    // 7. Modern CARDOSO TICKETS Studio API (save settings, list live tickets, close/reopen/priority, tenant isolation)
-    const savedTicketSettings = await agentA
+    // 7. Modern CARDOSO TICKETS Studio API (v2 multi-panel, custom depts, language, privacy-gated AI, real analytics, full staff lifecycle)
+    // Privacy gate: enabling AI Assist without explicit consent MUST fail with 400
+    const blockedAi = await agentA
       .put('/api/dashboard/servers/guild-dash-1/ticket-settings')
       .send({
         enabled: true,
-        departments: 'General, Technical, Billing, Reports',
+        language: 'so',
+        departments: 'Caawinaad, Report Player, Report Leader, Report Admin',
         categoryId: '111222333444',
         staffRoleId: '555666777888',
         logChannelId: '999000111222',
         maxOpenPerUser: 3,
         panelTitle: 'Somali Hub Support Desk',
         panelDescription: 'Pick a department to open a private channel.',
-        welcomeMessage: 'Ku soo dhawoow {user} ({department})!',
+        welcomeMessage: 'Ku soo dhawoow {user} ({department} · {ticketId})!',
         collectFeedback: true,
+        aiAssistEnabled: true,
+        aiAssistConsentAccepted: false,
+      });
+    expect(blockedAi.status).toBe(400);
+
+    const savedTicketSettings = await agentA
+      .put('/api/dashboard/servers/guild-dash-1/ticket-settings')
+      .send({
+        enabled: true,
+        language: 'so',
+        departments: 'Caawinaad, Report Player, Report Leader, Report Admin',
+        customDepartments: [
+          {
+            id: 'caawinaad',
+            name: 'Caawinaad',
+            emoji: '🎫',
+            description: 'General support and questions.',
+            formType: 'general',
+            restrictedToHighStaff: false,
+          },
+          {
+            id: 'report-admin',
+            name: 'Report Admin',
+            emoji: '⚠️',
+            description: 'Report an administrator.',
+            formType: 'report-admin',
+            restrictedToHighStaff: true,
+          },
+        ],
+        panels: [
+          {
+            id: 'panel-1',
+            name: 'Main Support Panel',
+            title: 'CARDOSO TICKETS',
+            description: 'Select a department below.',
+            colorHex: '#7c3aed',
+            style: 'dropdown',
+            departmentIds: ['caawinaad', 'report-admin'],
+          },
+        ],
+        faqs: [
+          {
+            id: 'faq-1',
+            trigger: 'role, verify',
+            question: 'How to verify?',
+            answer: 'Click Verify in #welcome.',
+          },
+        ],
+        categoryId: '111222333444',
+        staffRoleId: '555666777888',
+        highStaffRoleId: '777888999000',
+        logChannelId: '999000111222',
+        maxOpenPerUser: 3,
+        channelNamingPattern: '🎫-{dept}-{num}',
+        panelTitle: 'Somali Hub Support Desk',
+        panelDescription: 'Pick a department to open a private channel.',
+        panelColorHex: '#7c3aed',
+        welcomeMessage: 'Ku soo dhawoow {user} ({department} · {ticketId})!',
+        collectFeedback: true,
+        inactivityReminderHours: 12,
+        autoCloseHours: 48,
+        aiAssistEnabled: true,
+        aiAssistConsentAccepted: true,
       });
     expect(savedTicketSettings.status).toBe(200);
     expect(savedTicketSettings.body.settings.panelTitle).toBe('Somali Hub Support Desk');
-    expect(savedTicketSettings.body.settings.maxOpenPerUser).toBe(3);
+    expect(savedTicketSettings.body.settings.language).toBe('so');
+    expect(savedTicketSettings.body.settings.panels).toHaveLength(1);
+    expect(savedTicketSettings.body.settings.faqs).toHaveLength(1);
+    expect(savedTicketSettings.body.settings.highStaffRoleId).toBe('777888999000');
 
     const dbTicket = await botConfigStore.createSupportTicket({
       guildId: 'guild-dash-1',
       channelId: 'ch-priv-1',
-      department: 'Technical',
+      department: 'Caawinaad',
       subject: 'Music bot setup help',
       priority: 'NORMAL',
       creatorDiscordId: 'u-900',
@@ -184,6 +252,9 @@ describe('CARDOSO BOTS Phase 6 Customer Dashboard & Tenant Isolation API', () =>
     const ticketsOverview = await agentA.get('/api/dashboard/servers/guild-dash-1/tickets');
     expect(ticketsOverview.status).toBe(200);
     expect(ticketsOverview.body.stats.open).toBe(1);
+    expect(ticketsOverview.body.stats.pending).toBe(0);
+    expect(Array.isArray(ticketsOverview.body.stats.byDepartment)).toBe(true);
+    expect(Array.isArray(ticketsOverview.body.stats.staffLeaderboard)).toBe(true);
     expect(ticketsOverview.body.tickets.some((t: { id: string }) => t.id === dbTicket.id)).toBe(true);
 
     // Customer B is strictly blocked from Customer A's Tickets Studio
@@ -196,7 +267,25 @@ describe('CARDOSO BOTS Phase 6 Customer Dashboard & Tenant Isolation API', () =>
       ).status
     ).toBe(403);
 
-    // Customer A can reprioritize, close, and reopen tickets live
+    // Customer A can set pending, transfer, add staff-only note, reprioritize, close, and reopen tickets live
+    const pendingPatch = await agentA
+      .patch(`/api/dashboard/servers/guild-dash-1/tickets/${dbTicket.id}`)
+      .send({ action: 'pending' });
+    expect(pendingPatch.status).toBe(200);
+    expect(pendingPatch.body.ticket.status).toBe('PENDING');
+
+    const transferPatch = await agentA
+      .patch(`/api/dashboard/servers/guild-dash-1/tickets/${dbTicket.id}`)
+      .send({ action: 'transfer', department: 'Report Admin' });
+    expect(transferPatch.status).toBe(200);
+    expect(transferPatch.body.ticket.department).toBe('Report Admin');
+
+    const notePatch = await agentA
+      .patch(`/api/dashboard/servers/guild-dash-1/tickets/${dbTicket.id}`)
+      .send({ action: 'note', noteText: 'Checked internally via Web Studio' });
+    expect(notePatch.status).toBe(200);
+    expect(notePatch.body.ticket.staffNotes).toHaveLength(1);
+
     const prioPatch = await agentA
       .patch(`/api/dashboard/servers/guild-dash-1/tickets/${dbTicket.id}`)
       .send({ action: 'priority', priority: 'URGENT' });

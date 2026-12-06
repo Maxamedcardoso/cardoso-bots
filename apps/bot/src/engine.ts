@@ -42,12 +42,15 @@ import type {
 } from './registry/types.js';
 import {
   captureChannelMessages,
+  checkGuildTicketPermissions,
   closeDiscordTicketFlow,
   handleTicketInteractiveEvent,
   manageTicketChannelMember,
   openDiscordTicketWithChannel,
   publishTicketPanelToChannel,
   reopenDiscordTicketFlow,
+  runTicketInactivityAutomation,
+  syncTicketControlMessage,
 } from './tickets/ticketActions.js';
 import { buildTicketTranscriptHtml } from './tickets/ticketUi.js';
 
@@ -330,6 +333,7 @@ function adaptDiscordInteraction(
         titleOverride: input.titleOverride,
         descriptionOverride: input.descriptionOverride,
         departmentsOverride: input.departmentsOverride,
+        colorHexOverride: input.colorHexOverride,
         style: input.style,
       });
     },
@@ -343,9 +347,12 @@ function adaptDiscordInteraction(
         store,
         creatorId: interaction.user.id,
         creatorUsername: interaction.user.username,
-        department: input.department,
+        departmentKey: input.department,
         subject: input.subject,
         details: input.details,
+        reportedTarget: input.reportedTarget,
+        reportReason: input.reportReason,
+        evidenceUrl: input.evidenceUrl,
         priority: input.priority,
         fallbackParentChannel: interaction.channel,
       });
@@ -360,6 +367,7 @@ function adaptDiscordInteraction(
         store,
         ticketId: input.ticketId,
         closedByDiscordId: interaction.user.id,
+        closedByUsername: interaction.user.username,
         reason: input.reason,
         rating: input.rating,
       });
@@ -375,7 +383,20 @@ function adaptDiscordInteraction(
         store,
         ticketId,
         reopenedByDiscordId: interaction.user.id,
+        reopenedByUsername: interaction.user.username,
       });
+    },
+    syncTicketEmbed: async (ticket, settings) => {
+      const guild = interaction.guild;
+      if (!guild) return;
+      await syncTicketControlMessage(guild, ticket, settings);
+    },
+    checkTicketPermissions: async (settings) => {
+      const guild = interaction.guild;
+      if (!guild) {
+        throw new Error('Ticket commands must be run inside a Discord server.');
+      }
+      return checkGuildTicketPermissions(guild, settings);
     },
     manageTicketMember: async (input) => {
       const guild = interaction.guild;
@@ -689,7 +710,12 @@ export class CardosoBotEngine {
         interaction.customId.startsWith('cardoso_ticket_')
       ) {
         if (!this.store) return;
-        const handled = await handleTicketInteractiveEvent(interaction, this.store, this.logger);
+        const handled = await handleTicketInteractiveEvent(
+          interaction,
+          this.store,
+          this.logger,
+          this.aiEngine
+        );
         if (handled) return;
       }
 
@@ -707,7 +733,7 @@ export class CardosoBotEngine {
         if (!enabled) {
           await interaction.reply({
             content: 'CARDOSO WELCOME verification is currently disabled for this server.',
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
           return;
         }
@@ -715,7 +741,7 @@ export class CardosoBotEngine {
         if (!settings.verifyRoleId) {
           await interaction.reply({
             content: 'Verification role is not configured yet.',
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
           return;
         }
@@ -724,12 +750,12 @@ export class CardosoBotEngine {
           await member.roles.add(settings.verifyRoleId);
           await interaction.reply({
             content: `✅ Verified! You have received <@&${settings.verifyRoleId}>.`,
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
         } catch {
           await interaction.reply({
             content: 'Unable to assign verified role. Please ensure the CARDOSO bot role is above the target role.',
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
         }
         return;
@@ -954,7 +980,7 @@ export class CardosoBotEngine {
           } else if (!interaction.replied && !interaction.deferred) {
             await interaction.reply({
               content: 'An internal error occurred while executing that command. Please try again.',
-              ephemeral: true,
+              flags: MessageFlags.Ephemeral,
             });
           }
         } catch {
@@ -1000,6 +1026,16 @@ export class CardosoBotEngine {
             await this.featureStore.markWorkflowRan(wf.guildId, wf.id);
           }
         }
+      },
+    });
+
+    this.jobScheduler.register({
+      name: 'ticket-inactivity-automation',
+      description: 'Checks idle CARDOSO TICKETS for optional inactivity reminders and auto-closure',
+      intervalMs: 15 * 60 * 1000,
+      handler: async () => {
+        if (!this.store || !client.isReady()) return;
+        await runTicketInactivityAutomation(client, this.store, this.logger);
       },
     });
 

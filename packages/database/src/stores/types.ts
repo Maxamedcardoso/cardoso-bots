@@ -4,8 +4,11 @@ import {
   type BotDefinition,
   type ServerBotModuleState,
   type StorageEngineKind,
+  type TicketFormType,
   type TicketPriority,
   type TicketRecordSummary,
+  type TicketStaffNote,
+  type TicketStatusKind,
   type TicketTranscriptMessage,
 } from '@cardoso/shared';
 
@@ -78,17 +81,31 @@ export interface BotConfigStore {
     guildId: string;
     guildName?: string;
     channelId?: string | null;
+    controlMessageId?: string | null;
     department: string;
+    departmentId?: string | null;
+    formType?: TicketFormType;
     subject: string;
     details?: string | null;
+    reportedTarget?: string | null;
+    reportReason?: string | null;
+    evidenceUrl?: string | null;
     priority?: TicketPriority;
     creatorDiscordId: string;
     creatorUsername?: string | null;
   }): Promise<TicketRecordSummary>;
 
+  setSupportTicketControlMessage(input: {
+    guildId: string;
+    ticketId: string;
+    channelId?: string | null;
+    controlMessageId: string;
+  }): Promise<TicketRecordSummary | null>;
+
   getSupportTicket(guildId: string, ticketId: string): Promise<TicketRecordSummary | null>;
   getSupportTicketByChannel(guildId: string, channelId: string): Promise<TicketRecordSummary | null>;
   listSupportTickets(guildId: string, limit?: number): Promise<TicketRecordSummary[]>;
+  listActiveSupportTicketsAllGuilds(): Promise<TicketRecordSummary[]>;
   listAllOpenSupportTicketCounts(): Promise<Map<string, number>>;
   countOpenSupportTicketsByUser(guildId: string, creatorDiscordId: string): Promise<number>;
 
@@ -99,13 +116,69 @@ export interface BotConfigStore {
     staffUsername?: string | null;
   }): Promise<TicketRecordSummary | null>;
 
+  unclaimSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    actorDiscordId: string;
+    actorUsername?: string | null;
+  }): Promise<TicketRecordSummary | null>;
+
+  assignSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    staffDiscordId: string;
+    staffUsername?: string | null;
+    actorDiscordId: string;
+    actorUsername?: string | null;
+  }): Promise<TicketRecordSummary | null>;
+
+  transferSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    department: string;
+    departmentId?: string | null;
+    actorDiscordId: string;
+    actorUsername?: string | null;
+  }): Promise<TicketRecordSummary | null>;
+
+  setSupportTicketStatus(input: {
+    guildId: string;
+    ticketId: string;
+    status: Exclude<TicketStatusKind, 'CLOSED'>;
+    actorDiscordId: string;
+    actorUsername?: string | null;
+  }): Promise<TicketRecordSummary | null>;
+
+  addSupportTicketNote(input: {
+    guildId: string;
+    ticketId: string;
+    authorDiscordId: string;
+    authorUsername: string;
+    content: string;
+  }): Promise<{ ticket: TicketRecordSummary; note: TicketStaffNote } | null>;
+
+  touchSupportTicketActivity(input: {
+    guildId: string;
+    ticketId: string;
+    isStaffResponder?: boolean;
+  }): Promise<void>;
+
+  markSupportTicketInactivityReminded(guildId: string, ticketId: string): Promise<void>;
+
   updateSupportTicketPriority(input: {
     guildId: string;
     ticketId: string;
     priority: TicketPriority;
+    actorDiscordId?: string;
+    actorUsername?: string | null;
   }): Promise<TicketRecordSummary | null>;
 
-  reopenSupportTicket(guildId: string, ticketId: string): Promise<TicketRecordSummary | null>;
+  reopenSupportTicket(
+    guildId: string,
+    ticketId: string,
+    actorDiscordId?: string,
+    actorUsername?: string | null
+  ): Promise<TicketRecordSummary | null>;
 
   closeSupportTicket(input: {
     guildId: string;
@@ -114,6 +187,8 @@ export interface BotConfigStore {
     rating?: number | null;
     feedbackComment?: string | null;
     transcript?: TicketTranscriptMessage[] | null;
+    actorDiscordId?: string;
+    actorUsername?: string | null;
   }): Promise<TicketRecordSummary | null>;
 
   rateSupportTicket(input: {
@@ -174,8 +249,9 @@ export function validateAndMergeBotConfig(
       merged[key] = num;
     } else {
       const str = String(rawValue).trim();
-      if (str.length > 400) {
-        throw new Error(`Configuration option "${key}" cannot exceed 400 characters.`);
+      const maxLen = spec.maxLength ?? 400;
+      if (str.length > maxLen) {
+        throw new Error(`Configuration option "${key}" cannot exceed ${maxLen} characters.`);
       }
       merged[key] = str;
     }

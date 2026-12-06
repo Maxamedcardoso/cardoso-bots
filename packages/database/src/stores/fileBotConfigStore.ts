@@ -6,8 +6,12 @@ import {
   type BotConfigValues,
   type ServerBotModuleState,
   type StorageEngineKind,
+  type TicketActivityEntry,
+  type TicketFormType,
   type TicketPriority,
   type TicketRecordSummary,
+  type TicketStaffNote,
+  type TicketStatusKind,
   type TicketTranscriptMessage,
 } from '@cardoso/shared';
 import {
@@ -70,7 +74,26 @@ export class FileBotConfigStore implements BotConfigStore {
       await fs.mkdir(path.dirname(this.filePath), { recursive: true });
       const tempPath = `${this.filePath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
       await fs.writeFile(tempPath, JSON.stringify(data, null, 2), 'utf8');
-      await fs.rename(tempPath, this.filePath);
+      let lastRenameErr: unknown;
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        try {
+          await fs.rename(tempPath, this.filePath);
+          lastRenameErr = undefined;
+          break;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          lastRenameErr = err;
+          if ((code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') && attempt < 4) {
+            await new Promise((resolve) => setTimeout(resolve, 40 * (attempt + 1)));
+            continue;
+          }
+          break;
+        }
+      }
+      if (lastRenameErr) {
+        await fs.unlink(tempPath).catch(() => undefined);
+        throw lastRenameErr;
+      }
     });
     this.writeQueue = operation.catch(() => undefined);
     await operation;
@@ -299,25 +322,59 @@ export class FileBotConfigStore implements BotConfigStore {
     return 'NORMAL';
   }
 
+  private appendActivity(
+    ticket: TicketRecordSummary,
+    entry: Omit<TicketActivityEntry, 'createdAt'>
+  ): void {
+    const list = Array.isArray(ticket.activityLog) ? ticket.activityLog : [];
+    list.push({
+      ...entry,
+      createdAt: new Date().toISOString(),
+    });
+    ticket.activityLog = list.slice(-60);
+    ticket.updatedAt = new Date().toISOString();
+    ticket.lastActivityAt = ticket.updatedAt;
+  }
+
   async createSupportTicket(input: {
     guildId: string;
     guildName?: string;
     channelId?: string | null;
+    controlMessageId?: string | null;
     department: string;
+    departmentId?: string | null;
+    formType?: TicketFormType;
     subject: string;
     details?: string | null;
+    reportedTarget?: string | null;
+    reportReason?: string | null;
+    evidenceUrl?: string | null;
     priority?: TicketPriority;
     creatorDiscordId: string;
     creatorUsername?: string | null;
   }): Promise<TicketRecordSummary> {
     return this.mutate((data) => {
+      const guildTickets = data.tickets.filter((t) => t.guildId === input.guildId);
+      const maxNum = guildTickets.reduce((max, t) => Math.max(max, t.ticketNumber ?? 0), 0);
+      const nextNum = Math.max(maxNum + 1, guildTickets.length + 1);
+      const paddedNum = String(nextNum).padStart(4, '0');
+      const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+      const now = new Date().toISOString();
+
       const ticket: TicketRecordSummary = {
-        id: `TKT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+        id: `TKT-${paddedNum}${suffix}`,
+        ticketNumber: nextNum,
         guildId: input.guildId,
         channelId: input.channelId?.trim() || null,
-        department: input.department.trim().slice(0, 48) || 'General',
+        controlMessageId: input.controlMessageId?.trim() || null,
+        department: input.department.trim().slice(0, 48) || 'Caawinaad',
+        departmentId: input.departmentId?.trim() || null,
+        formType: input.formType ?? 'general',
         subject: input.subject.trim().slice(0, 200) || 'Support Request',
         details: input.details?.trim().slice(0, 1500) || null,
+        reportedTarget: input.reportedTarget?.trim().slice(0, 120) || null,
+        reportReason: input.reportReason?.trim().slice(0, 200) || null,
+        evidenceUrl: input.evidenceUrl?.trim().slice(0, 400) || null,
         priority: this.normalizePriority(input.priority),
         creatorDiscordId: input.creatorDiscordId,
         creatorUsername: input.creatorUsername?.trim() || null,
@@ -327,14 +384,49 @@ export class FileBotConfigStore implements BotConfigStore {
         feedbackRating: null,
         feedbackComment: null,
         closeReason: null,
+        staffNotes: [],
+        activityLog: [
+          {
+            action: 'TICKET_CREATED',
+            actorDiscordId: input.creatorDiscordId,
+            actorUsername: input.creatorUsername?.trim() || null,
+            detail: `Opened ticket #${paddedNum} in ${input.department.trim() || 'Caawinaad'}`,
+            createdAt: now,
+          },
+        ],
         transcript: null,
-        createdAt: new Date().toISOString(),
+        firstResponseAt: null,
+        lastActivityAt: now,
+        inactivityRemindedAt: null,
+        createdAt: now,
+        updatedAt: now,
         closedAt: null,
       };
       data.tickets.unshift(ticket);
       if (data.tickets.length > 5000) {
         data.tickets = data.tickets.slice(0, 5000);
       }
+      return ticket;
+    });
+  }
+
+  async setSupportTicketControlMessage(input: {
+    guildId: string;
+    ticketId: string;
+    channelId?: string | null;
+    controlMessageId: string;
+  }): Promise<TicketRecordSummary | null> {
+    return this.mutate((data) => {
+      const target = input.ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === input.guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket) return null;
+      if (input.channelId !== undefined) {
+        ticket.channelId = input.channelId?.trim() || ticket.channelId || null;
+      }
+      ticket.controlMessageId = input.controlMessageId.trim();
+      ticket.updatedAt = new Date().toISOString();
       return ticket;
     });
   }
@@ -364,6 +456,11 @@ export class FileBotConfigStore implements BotConfigStore {
     return data.tickets
       .filter((t) => t.guildId === guildId)
       .slice(0, Math.max(1, Math.min(200, limit)));
+  }
+
+  async listActiveSupportTicketsAllGuilds(): Promise<TicketRecordSummary[]> {
+    const data = await this.readData();
+    return data.tickets.filter((t) => t.status !== 'CLOSED');
   }
 
   async listAllOpenSupportTicketCounts(): Promise<Map<string, number>> {
@@ -405,7 +502,190 @@ export class FileBotConfigStore implements BotConfigStore {
       ticket.assigneeDiscordId = input.staffDiscordId;
       ticket.assigneeUsername = input.staffUsername?.trim() || ticket.assigneeUsername || null;
       ticket.status = 'CLAIMED';
+      if (!ticket.firstResponseAt) {
+        ticket.firstResponseAt = new Date().toISOString();
+      }
+      this.appendActivity(ticket, {
+        action: 'TICKET_CLAIMED',
+        actorDiscordId: input.staffDiscordId,
+        actorUsername: input.staffUsername?.trim() || null,
+        detail: `Claimed by ${input.staffUsername?.trim() || input.staffDiscordId}`,
+      });
       return ticket;
+    });
+  }
+
+  async unclaimSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    actorDiscordId: string;
+    actorUsername?: string | null;
+  }): Promise<TicketRecordSummary | null> {
+    return this.mutate((data) => {
+      const target = input.ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === input.guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket || ticket.status === 'CLOSED') return null;
+      ticket.assigneeDiscordId = null;
+      ticket.assigneeUsername = null;
+      ticket.status = 'OPEN';
+      this.appendActivity(ticket, {
+        action: 'TICKET_UNCLAIMED',
+        actorDiscordId: input.actorDiscordId,
+        actorUsername: input.actorUsername?.trim() || null,
+        detail: 'Returned ticket to unassigned OPEN queue',
+      });
+      return ticket;
+    });
+  }
+
+  async assignSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    staffDiscordId: string;
+    staffUsername?: string | null;
+    actorDiscordId: string;
+    actorUsername?: string | null;
+  }): Promise<TicketRecordSummary | null> {
+    return this.mutate((data) => {
+      const target = input.ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === input.guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket || ticket.status === 'CLOSED') return null;
+      ticket.assigneeDiscordId = input.staffDiscordId;
+      ticket.assigneeUsername = input.staffUsername?.trim() || null;
+      ticket.status = 'CLAIMED';
+      if (!ticket.firstResponseAt) {
+        ticket.firstResponseAt = new Date().toISOString();
+      }
+      this.appendActivity(ticket, {
+        action: 'TICKET_ASSIGNED',
+        actorDiscordId: input.actorDiscordId,
+        actorUsername: input.actorUsername?.trim() || null,
+        detail: `Assigned to ${input.staffUsername?.trim() || input.staffDiscordId}`,
+      });
+      return ticket;
+    });
+  }
+
+  async transferSupportTicket(input: {
+    guildId: string;
+    ticketId: string;
+    department: string;
+    departmentId?: string | null;
+    actorDiscordId: string;
+    actorUsername?: string | null;
+  }): Promise<TicketRecordSummary | null> {
+    return this.mutate((data) => {
+      const target = input.ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === input.guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket) return null;
+      const prevDept = ticket.department;
+      ticket.department = input.department.trim().slice(0, 48) || ticket.department;
+      if (input.departmentId !== undefined) {
+        ticket.departmentId = input.departmentId?.trim() || null;
+      }
+      this.appendActivity(ticket, {
+        action: 'TICKET_TRANSFERRED',
+        actorDiscordId: input.actorDiscordId,
+        actorUsername: input.actorUsername?.trim() || null,
+        detail: `Transferred from ${prevDept} to ${ticket.department}`,
+      });
+      return ticket;
+    });
+  }
+
+  async setSupportTicketStatus(input: {
+    guildId: string;
+    ticketId: string;
+    status: Exclude<TicketStatusKind, 'CLOSED'>;
+    actorDiscordId: string;
+    actorUsername?: string | null;
+  }): Promise<TicketRecordSummary | null> {
+    return this.mutate((data) => {
+      const target = input.ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === input.guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket) return null;
+      ticket.status = input.status;
+      ticket.closedAt = null;
+      this.appendActivity(ticket, {
+        action: 'STATUS_CHANGED',
+        actorDiscordId: input.actorDiscordId,
+        actorUsername: input.actorUsername?.trim() || null,
+        detail: `Status set to ${input.status}`,
+      });
+      return ticket;
+    });
+  }
+
+  async addSupportTicketNote(input: {
+    guildId: string;
+    ticketId: string;
+    authorDiscordId: string;
+    authorUsername: string;
+    content: string;
+  }): Promise<{ ticket: TicketRecordSummary; note: TicketStaffNote } | null> {
+    return this.mutate((data) => {
+      const target = input.ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === input.guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket) return null;
+      const note: TicketStaffNote = {
+        id: `NOTE-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+        authorDiscordId: input.authorDiscordId,
+        authorUsername: input.authorUsername.trim() || input.authorDiscordId,
+        content: input.content.trim().slice(0, 800),
+        createdAt: new Date().toISOString(),
+      };
+      const notes = Array.isArray(ticket.staffNotes) ? ticket.staffNotes : [];
+      notes.push(note);
+      ticket.staffNotes = notes.slice(-50);
+      this.appendActivity(ticket, {
+        action: 'STAFF_NOTE_ADDED',
+        actorDiscordId: input.authorDiscordId,
+        actorUsername: input.authorUsername,
+        detail: 'Added internal staff-only note',
+      });
+      return { ticket, note };
+    });
+  }
+
+  async touchSupportTicketActivity(input: {
+    guildId: string;
+    ticketId: string;
+    isStaffResponder?: boolean;
+  }): Promise<void> {
+    await this.mutate((data) => {
+      const target = input.ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === input.guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket) return;
+      const now = new Date().toISOString();
+      ticket.lastActivityAt = now;
+      ticket.updatedAt = now;
+      ticket.inactivityRemindedAt = null;
+      if (input.isStaffResponder && !ticket.firstResponseAt) {
+        ticket.firstResponseAt = now;
+      }
+    });
+  }
+
+  async markSupportTicketInactivityReminded(guildId: string, ticketId: string): Promise<void> {
+    await this.mutate((data) => {
+      const target = ticketId.trim().toUpperCase();
+      const ticket = data.tickets.find(
+        (t) => t.guildId === guildId && t.id.toUpperCase() === target
+      );
+      if (!ticket) return;
+      ticket.inactivityRemindedAt = new Date().toISOString();
     });
   }
 
@@ -413,6 +693,8 @@ export class FileBotConfigStore implements BotConfigStore {
     guildId: string;
     ticketId: string;
     priority: TicketPriority;
+    actorDiscordId?: string;
+    actorUsername?: string | null;
   }): Promise<TicketRecordSummary | null> {
     return this.mutate((data) => {
       const target = input.ticketId.trim().toUpperCase();
@@ -421,11 +703,22 @@ export class FileBotConfigStore implements BotConfigStore {
       );
       if (!ticket) return null;
       ticket.priority = this.normalizePriority(input.priority);
+      this.appendActivity(ticket, {
+        action: 'PRIORITY_CHANGED',
+        actorDiscordId: input.actorDiscordId ?? 'system',
+        actorUsername: input.actorUsername ?? null,
+        detail: `Priority set to ${ticket.priority}`,
+      });
       return ticket;
     });
   }
 
-  async reopenSupportTicket(guildId: string, ticketId: string): Promise<TicketRecordSummary | null> {
+  async reopenSupportTicket(
+    guildId: string,
+    ticketId: string,
+    actorDiscordId?: string,
+    actorUsername?: string | null
+  ): Promise<TicketRecordSummary | null> {
     return this.mutate((data) => {
       const target = ticketId.trim().toUpperCase();
       const ticket = data.tickets.find(
@@ -435,6 +728,13 @@ export class FileBotConfigStore implements BotConfigStore {
       ticket.status = ticket.assigneeDiscordId ? 'CLAIMED' : 'OPEN';
       ticket.closedAt = null;
       ticket.closeReason = null;
+      ticket.inactivityRemindedAt = null;
+      this.appendActivity(ticket, {
+        action: 'TICKET_REOPENED',
+        actorDiscordId: actorDiscordId ?? 'system',
+        actorUsername: actorUsername ?? null,
+        detail: `Ticket reopened (${ticket.status})`,
+      });
       return ticket;
     });
   }
@@ -446,6 +746,8 @@ export class FileBotConfigStore implements BotConfigStore {
     rating?: number | null;
     feedbackComment?: string | null;
     transcript?: TicketTranscriptMessage[] | null;
+    actorDiscordId?: string;
+    actorUsername?: string | null;
   }): Promise<TicketRecordSummary | null> {
     return this.mutate((data) => {
       const target = input.ticketId.trim().toUpperCase();
@@ -465,8 +767,14 @@ export class FileBotConfigStore implements BotConfigStore {
         ticket.feedbackComment = input.feedbackComment?.trim().slice(0, 300) || null;
       }
       if (Array.isArray(input.transcript)) {
-        ticket.transcript = input.transcript.slice(-120);
+        ticket.transcript = input.transcript.slice(-200);
       }
+      this.appendActivity(ticket, {
+        action: 'TICKET_CLOSED',
+        actorDiscordId: input.actorDiscordId ?? 'system',
+        actorUsername: input.actorUsername ?? null,
+        detail: ticket.closeReason ? `Closed: ${ticket.closeReason}` : 'Ticket closed & archived',
+      });
       return ticket;
     });
   }
@@ -487,6 +795,12 @@ export class FileBotConfigStore implements BotConfigStore {
       if (input.comment !== undefined) {
         ticket.feedbackComment = input.comment?.trim().slice(0, 300) || null;
       }
+      this.appendActivity(ticket, {
+        action: 'FEEDBACK_SUBMITTED',
+        actorDiscordId: ticket.creatorDiscordId,
+        actorUsername: ticket.creatorUsername ?? null,
+        detail: `Rated ${ticket.feedbackRating}/5 stars`,
+      });
       return ticket;
     });
   }

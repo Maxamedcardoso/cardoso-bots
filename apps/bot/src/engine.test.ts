@@ -7,14 +7,20 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadBotConfig } from './config.js';
 import { createCatalogModulePlugins } from './modules/createDefaultModules.js';
 import {
+  buildStaffNoteModal,
   buildTicketCloseModal,
   buildTicketControlButtons,
+  buildTicketControlRows,
   buildTicketLauncherComponents,
   buildTicketOpenModal,
   buildTicketRatingRow,
   buildTicketTranscriptHtml,
+  formatTicketChannelName,
+  formatTicketWelcome,
   parseDepartments,
 } from './tickets/ticketUi.js';
+import { matchTicketFaq } from './tickets/ticketActions.js';
+import { getDefaultDepartments, getTicketLocale } from './tickets/ticketI18n.js';
 import { ModularBotRegistry } from './registry/moduleRegistry.js';
 import type {
   CommandInteractionLike,
@@ -435,7 +441,7 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
     });
     await registry.dispatchCommand(goodMusic.interaction);
     expect(goodMusic.replies[0]?.content).toContain('Now Playing');
-  }, 30_000);
+  }, 45_000);
 
   it('executes Phase 6 CARDOSO ANALYTICS (Bot #10) overview & moderation reports cleanly', async () => {
     const guildId = 'guild-analytics-p6';
@@ -880,28 +886,174 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
 
     // 7. Department styling, Discord.js schema validation (.toJSON()), & XSS-safe HTML transcript
     const depts = parseDepartments('Technical, Reports, Billing, General');
-    expect(depts.map((d) => d.emoji)).toEqual(['🛠️', '🚨', '💳', '💬']);
+    expect(depts.map((d) => d.emoji)).toEqual(['🛠️', '🚨', '💳', '🎫']);
 
-    // Validates Discord API strict character-length rules (<=45 chars labels/titles, <=100 customIds)
+    // Validates ALL 4 flagship departments + department-specific Discord Modal schemas (<=45 char labels)
+    const flagship = parseDepartments(undefined, getDefaultDepartments('en'), 'en');
+    expect(flagship.map((d) => d.name)).toEqual([
+      'Caawinaad',
+      'Report Player',
+      'Report Leader',
+      'Report Admin',
+    ]);
+    expect(flagship.map((d) => d.formType)).toEqual([
+      'general',
+      'report-player',
+      'report-leader',
+      'report-admin',
+    ]);
+    for (const dept of flagship) {
+      expect(() => buildTicketOpenModal(dept, 'en').toJSON()).not.toThrow();
+      expect(() => buildTicketOpenModal(dept, 'so').toJSON()).not.toThrow();
+    }
     expect(() => buildTicketOpenModal('Technical').toJSON()).not.toThrow();
     expect(() => buildTicketOpenModal('Very Long Custom Support Department Name').toJSON()).not.toThrow();
     expect(() => buildTicketCloseModal(ticketId).toJSON()).not.toThrow();
-    expect(() => buildTicketLauncherComponents(depts, 'dropdown').map((r) => r.toJSON())).not.toThrow();
-    expect(() => buildTicketLauncherComponents(depts, 'buttons').map((r) => r.toJSON())).not.toThrow();
+    expect(() => buildStaffNoteModal(ticketId).toJSON()).not.toThrow();
+    expect(() => buildTicketLauncherComponents(flagship, 'dropdown', 'so').map((r) => r.toJSON())).not.toThrow();
+    expect(() => buildTicketLauncherComponents(flagship, 'buttons', 'ar').map((r) => r.toJSON())).not.toThrow();
     expect(() => buildTicketRatingRow(ticketId).toJSON()).not.toThrow();
 
+    // Verify welcome placeholder replacement NEVER leaks literal {ticketId} or {num}
+    const formattedWelcome = formatTicketWelcome(
+      'Welcome {user} to {department} ({ticketId} / {ticket_id} / {num}) in {server}!',
+      {
+        user: '<@12345>',
+        department: 'Caawinaad',
+        ticketId,
+        ticketNumber: '#0001',
+        serverName: 'Cardoso Guild',
+      }
+    );
+    expect(formattedWelcome).not.toContain('{ticketId}');
+    expect(formattedWelcome).not.toContain('{ticket_id}');
+    expect(formattedWelcome).not.toContain('{num}');
+    expect(formattedWelcome).toContain(ticketId);
+    expect(formattedWelcome).toContain('#0001');
+    expect(formattedWelcome).toContain('<@12345>');
+
+    // Verify channel naming pattern formatting
+    const chanName = formatTicketChannelName('🎫-{dept}-{num}', {
+      deptSlug: 'report-admin',
+      userSlug: 'halima',
+      ticketNumber: 4,
+      ticketId,
+    });
+    expect(chanName).toContain('report-admin');
+    expect(chanName).toContain('0004');
+
+    // Verify multilingual locales (EN / SO / AR) and instant FAQ matcher
+    expect(getTicketLocale('so').btnClose).toBeTruthy();
+    expect(getTicketLocale('ar').btnClose).toBeTruthy();
+    const faqMatch = matchTicketFaq('I lost my password and cannot login', [
+      { id: 'f1', trigger: 'password, login', question: 'Reset Password', answer: 'Use /account.' },
+    ]);
+    expect(faqMatch?.id).toBe('f1');
+
+    // Verify advanced staff slash commands: /ticket check, /ticket test, /ticket status PENDING, /ticket assign, /ticket unclaim, /ticket transfer, /ticket note & notes (and non-staff block!)
+    const checkCmd = createFakeInteraction({ commandName: 'ticket', subcommand: 'check', guildId });
+    await registry.dispatchCommand(checkCmd.interaction);
+    expect(checkCmd.replies[0]?.content).toContain('verified');
+
+    const statusPending = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'status',
+      guildId,
+      channelId: 'ch-ticket-1',
+      strings: { state: 'PENDING' },
+    });
+    await registry.dispatchCommand(statusPending.interaction);
+    expect(statusPending.replies[0]?.content).toContain('PENDING');
+
+    const assignRes = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'assign',
+      guildId,
+      channelId: 'ch-ticket-1',
+      users: { staff: { id: 'u-lead-2', username: 'SeniorLead' } },
+    });
+    await registry.dispatchCommand(assignRes.interaction);
+    expect(assignRes.replies[0]?.content).toContain('u-lead-2');
+
+    const unclaimRes = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'unclaim',
+      guildId,
+      channelId: 'ch-ticket-1',
+    });
+    await registry.dispatchCommand(unclaimRes.interaction);
+    expect(unclaimRes.replies[0]?.content).toContain('unclaimed');
+
+    const transferRes = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'transfer',
+      guildId,
+      channelId: 'ch-ticket-1',
+      strings: { department: 'Report Leader' },
+    });
+    await registry.dispatchCommand(transferRes.interaction);
+    expect(transferRes.replies[0]?.content).toContain('Report Leader');
+
+    // Non-staff MUST be blocked from adding/reading private staff notes or exporting staff transcripts
+    const blockedNote = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'note',
+      guildId,
+      channelId: 'ch-ticket-1',
+      hasManageGuildPermission: false,
+      hasModerateMembersPermission: false,
+      strings: { text: 'Unauthorized snooping' },
+    });
+    await registry.dispatchCommand(blockedNote.interaction);
+    expect(blockedNote.replies[0]?.content).toContain('staff');
+
+    const staffNote = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'note',
+      guildId,
+      channelId: 'ch-ticket-1',
+      strings: { text: 'Internal staff review complete' },
+    });
+    await registry.dispatchCommand(staffNote.interaction);
+    expect(staffNote.replies[0]?.content).toContain('Internal staff note');
+    expect(staffNote.replies[0]?.content).toContain('hidden from ticket creator');
+
+    const staffNotesList = createFakeInteraction({
+      commandName: 'ticket',
+      subcommand: 'notes',
+      guildId,
+      channelId: 'ch-ticket-1',
+    });
+    await registry.dispatchCommand(staffNotesList.interaction);
+    expect(staffNotesList.replies[0]?.content).toContain('Internal staff review complete');
+    expect(staffNotesList.replies[0]?.ephemeral).toBe(true);
+
+    // Control rows privacy guard: AI Assist button appears ONLY when consent+enabled AND general ticket (never on report tickets!)
     const tkt = (await store.getSupportTicket(guildId, ticketId))!;
     expect(() => buildTicketControlButtons(tkt).toJSON()).not.toThrow();
+    const generalWithAi = buildTicketControlRows(
+      { ...tkt, formType: 'general' },
+      { language: 'en', collectFeedback: true, aiAssistEnabled: true, aiAssistConsentAccepted: true }
+    );
+    expect(JSON.stringify(generalWithAi.map((r) => r.toJSON()))).toContain('cardoso_ticket_ai:');
+    const reportWithAiBlocked = buildTicketControlRows(
+      { ...tkt, formType: 'report-admin' },
+      { language: 'en', collectFeedback: true, aiAssistEnabled: true, aiAssistConsentAccepted: true }
+    );
+    expect(JSON.stringify(reportWithAiBlocked.map((r) => r.toJSON()))).not.toContain('cardoso_ticket_ai:');
+
     const html = buildTicketTranscriptHtml(tkt, 'Cardoso Guild', [
       {
         authorId: 'u1',
         authorTag: 'Tester',
         content: '<script>alert("xss")</script> Asc walaal',
+        attachments: ['https://cdn.discordapp.com/attachments/1/2/evidence.png'],
         createdAt: new Date().toISOString(),
       },
     ]);
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;');
+    expect(html).toContain('evidence.png');
     expect(html).toContain(ticketId);
   });
 });

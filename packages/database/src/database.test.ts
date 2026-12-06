@@ -371,5 +371,83 @@ describe('@cardoso/database Phase 3 core primitives', () => {
     const reopened = await store.reopenSupportTicket('guild-tkt-v2', created.id);
     expect(reopened?.status).toBe('CLAIMED');
     expect(reopened?.closedAt).toBeNull();
+
+    // Sequential numbering, PENDING status, unclaim, assign, transfer, staff notes, firstResponseAt & activity log
+    const second = await store.createSupportTicket({
+      guildId: 'guild-tkt-v2',
+      channelId: 'ch-tkt-901',
+      department: 'Report Admin',
+      departmentId: 'report-admin',
+      formType: 'report-admin',
+      reportedTarget: 'AdminUser#01',
+      reportReason: 'Abuse of permissions',
+      evidenceUrl: 'https://example.com/proof.png',
+      subject: 'Report Admin — AdminUser#01',
+      priority: 'URGENT',
+      creatorDiscordId: 'u-member-8',
+      creatorUsername: 'Hassan',
+    });
+    expect(created.ticketNumber).toBe(1);
+    expect(second.ticketNumber).toBe(2);
+    expect(second.formType).toBe('report-admin');
+    expect(second.reportedTarget).toBe('AdminUser#01');
+
+    const pending = await store.setSupportTicketStatus({
+      guildId: 'guild-tkt-v2',
+      ticketId: second.id,
+      status: 'PENDING',
+      actorDiscordId: 'u-staff-1',
+      actorUsername: 'LeadMod',
+    });
+    expect(pending?.status).toBe('PENDING');
+
+    const assigned = await store.assignSupportTicket({
+      guildId: 'guild-tkt-v2',
+      ticketId: second.id,
+      staffDiscordId: 'u-senior-1',
+      staffUsername: 'SeniorLead',
+      actorDiscordId: 'u-staff-1',
+      actorUsername: 'LeadMod',
+    });
+    expect(assigned?.status).toBe('CLAIMED');
+    expect(assigned?.assigneeDiscordId).toBe('u-senior-1');
+
+    const unclaimed = await store.unclaimSupportTicket({
+      guildId: 'guild-tkt-v2',
+      ticketId: second.id,
+      actorDiscordId: 'u-senior-1',
+      actorUsername: 'SeniorLead',
+    });
+    expect(unclaimed?.status).toBe('OPEN');
+    expect(unclaimed?.assigneeDiscordId).toBeNull();
+
+    const transferred = await store.transferSupportTicket({
+      guildId: 'guild-tkt-v2',
+      ticketId: second.id,
+      department: 'Report Leader',
+      departmentId: 'report-leader',
+      actorDiscordId: 'u-senior-1',
+      actorUsername: 'SeniorLead',
+    });
+    expect(transferred?.department).toBe('Report Leader');
+
+    const noteResult = await store.addSupportTicketNote({
+      guildId: 'guild-tkt-v2',
+      ticketId: second.id,
+      authorDiscordId: 'u-senior-1',
+      authorUsername: 'SeniorLead',
+      content: 'Verified audit log evidence — escalating privately.',
+    });
+    expect(noteResult?.ticket.staffNotes).toHaveLength(1);
+    expect(noteResult?.note.content).toContain('escalating privately');
+
+    await store.touchSupportTicketActivity({
+      guildId: 'guild-tkt-v2',
+      ticketId: second.id,
+      isStaffResponder: true,
+    });
+    const refreshed = await store.getSupportTicket('guild-tkt-v2', second.id);
+    expect(refreshed?.firstResponseAt).not.toBeNull();
+    expect((refreshed?.activityLog?.length ?? 0)).toBeGreaterThanOrEqual(5);
   });
 });

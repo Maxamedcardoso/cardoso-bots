@@ -24,7 +24,7 @@ import { isDiscordOAuthConfigured, type ApiConfig } from '../config.js';
 const updateBotConfigSchema = z.object({
   enabled: z.boolean(),
   config: z
-    .record(z.union([z.string().max(400), z.number().finite(), z.boolean()]))
+    .record(z.union([z.string().max(8000), z.number().finite(), z.boolean()]))
     .optional(),
 });
 

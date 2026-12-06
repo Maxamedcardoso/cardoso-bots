@@ -94,12 +94,16 @@ export interface CommandInteractionLike {
     titleOverride?: string | null;
     descriptionOverride?: string | null;
     departmentsOverride?: string | null;
+    colorHexOverride?: string | null;
     style?: 'dropdown' | 'buttons';
-  }) => Promise<{ channelId: string; departmentsCount: number }>;
+  }) => Promise<{ channelId: string; messageId: string; departmentsCount: number }>;
   openTicketChannel?: (input: {
     department: string;
     subject: string;
     details?: string | null;
+    reportedTarget?: string | null;
+    reportReason?: string | null;
+    evidenceUrl?: string | null;
     priority?: TicketPriority;
   }) => Promise<{ ticket: TicketRecordSummary; channelId: string | null; fallbackNote?: string }>;
   closeTicketChannel?: (input: {
@@ -108,6 +112,10 @@ export interface CommandInteractionLike {
     rating?: number | null;
   }) => Promise<{ ticket: TicketRecordSummary; messageCount: number }>;
   reopenTicketChannel?: (ticketId: string) => Promise<TicketRecordSummary>;
+  syncTicketEmbed?: (ticket: TicketRecordSummary, settings: TicketSettingsInput) => Promise<void>;
+  checkTicketPermissions?: (
+    settings: TicketSettingsInput
+  ) => Promise<{ allPassed: boolean; checks: Array<{ label: string; ok: boolean; fixHint: string }> }>;
   manageTicketMember?: (input: {
     channelId: string;
     targetUserId: string;
@@ -141,12 +149,16 @@ export interface GuildMessageEventLike {
     titleOverride?: string | null;
     descriptionOverride?: string | null;
     departmentsOverride?: string | null;
+    colorHexOverride?: string | null;
     style?: 'dropdown' | 'buttons';
-  }) => Promise<{ channelId: string; departmentsCount: number }>;
+  }) => Promise<{ channelId: string; messageId: string; departmentsCount: number }>;
   openTicketChannel?: (input: {
     department: string;
     subject: string;
     details?: string | null;
+    reportedTarget?: string | null;
+    reportReason?: string | null;
+    evidenceUrl?: string | null;
     priority?: TicketPriority;
   }) => Promise<{ ticket: TicketRecordSummary; channelId: string | null; fallbackNote?: string }>;
   closeTicketChannel?: (input: {
@@ -155,6 +167,10 @@ export interface GuildMessageEventLike {
     rating?: number | null;
   }) => Promise<{ ticket: TicketRecordSummary; messageCount: number }>;
   reopenTicketChannel?: (ticketId: string) => Promise<TicketRecordSummary>;
+  syncTicketEmbed?: (ticket: TicketRecordSummary, settings: TicketSettingsInput) => Promise<void>;
+  checkTicketPermissions?: (
+    settings: TicketSettingsInput
+  ) => Promise<{ allPassed: boolean; checks: Array<{ label: string; ok: boolean; fixHint: string }> }>;
   manageTicketMember?: (input: {
     channelId: string;
     targetUserId: string;
