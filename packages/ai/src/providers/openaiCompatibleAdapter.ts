@@ -39,7 +39,7 @@ export class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
         .filter(
           (id) =>
             id.length > 0 &&
-            !/(whisper|tts|orpheus|guard|safeguard|embed|rerank|vision-only)/i.test(id)
+            !/(whisper|tts|orpheus|guard|safeguard|embed|rerank|vision-only|allam)/i.test(id)
         );
       if (candidates.length === 0) return null;
       return (

@@ -131,6 +131,16 @@ const SOMALI_MARKERS = new Set([
   'wadaa',
   'fiicnahy',
   'wan',
+  'dhunko',
+  'dhunkasho',
+  'dhunkadaa',
+  'dhunkado',
+  'dhabanka',
+  'hadiyad',
+  'kulanno',
+  'kulannaa',
+  'shukulaato',
+  'xiistay',
 ]);
 
 const ENGLISH_MARKERS = new Set([

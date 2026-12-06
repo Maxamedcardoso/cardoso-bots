@@ -2,7 +2,9 @@ import { createLogger } from '@cardoso/database';
 import { describe, expect, it, vi } from 'vitest';
 import {
   analyzeConversationalContext,
+  auditSomaliBatuuloReply,
   BatuuloPersonaManager,
+  buildSomaliGrammarRepairPrompt,
   CentralAiEngine,
   classifyIntroReply,
   cleanDiscordDisplayName,
@@ -272,7 +274,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     expect(turn1.profile.preferredName).toBe('Maxamed');
     expect(turn1.profile.gender).toBe('male');
     expect(turn1.systemPrompt).toContain('Ma is baran karnaa?');
-    expect(turn1.systemPrompt).toContain('Male ("Maxamed")');
+    expect(turn1.systemPrompt).toContain('Wiil ("Maxamed")');
     expect(turn1.nextStage).toBe('awaiting_intro_answer');
     batuulo.recordCompletedTurn({
       guildId: 'g-so',
@@ -291,9 +293,8 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       message: 'Maya ma rabo',
     });
     expect(turn2.nextStage).toBe('declined_once');
-    expect(turn2.systemPrompt).toContain('declined getting to know you');
-    expect(turn2.systemPrompt).toContain('ANTI-REPETITION');
-    expect(turn2.systemPrompt).toContain('CONVERSATION CONTINUITY');
+    expect(turn2.systemPrompt).toContain('mar koowaad wuu diiday');
+    expect(turn2.systemPrompt).toContain('XIDHIIDHKA SHEEKADA');
     expect(turn2.history).toHaveLength(2);
     batuulo.recordCompletedTurn({
       guildId: 'g-so',
@@ -312,7 +313,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       message: 'Haa haye aan is baranno',
     });
     expect(turn3.nextStage).toBe('acquainted');
-    expect(turn3.systemPrompt).toContain('warmed up');
+    expect(turn3.systemPrompt).toContain('wuu soo dabacay');
 
     // 4. Female user -> sisterly warm tone (not boy-flirting)
     const girlTurn = batuulo.prepareTurn({
@@ -323,7 +324,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       message: 'Asc batuulo',
     });
     expect(girlTurn.profile.gender).toBe('female');
-    expect(girlTurn.systemPrompt).toContain('Female ("Hodan")');
+    expect(girlTurn.systemPrompt).toContain('Gabadh ("Hodan")');
 
     // 5. CentralAiEngine online-to-local fallback for Batuulo (Gemini quota error -> Local Ollama!)
     let seenSystemPrompt = '';
@@ -368,7 +369,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       maxTokens: 190,
       allowOllamaFallback: true,
     });
-    expect(seenSystemPrompt).toContain('fictional adult Somali romantic AI character');
+    expect(seenSystemPrompt).toContain('Waxaad tahay Batuulo, gabadh Soomaaliyeed oo AI ah');
     expect(seenTemp).toBe(0.9);
     expect(chatRes.providerKind).toBe('ollama-local');
     expect(chatRes.usedFallback).toBe(true);
@@ -399,7 +400,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       message: 'AI miyaad tahay?',
     });
     expect(aiCheckTurn.contextKind).toBe('identity_question');
-    expect(aiCheckTurn.systemPrompt).toContain('TRANSPARENCY RULE (MANDATORY)');
+    expect(aiCheckTurn.systemPrompt).toContain('DAACADNIMO (WAJIB)');
 
     // Angry mood MUST NOT force romance
     const angryTurn = batuulo.prepareTurn({
@@ -410,7 +411,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       message: 'Aad baan u xanaaqsanahay maanta',
     });
     expect(angryTurn.detectedMood).toBe('angry');
-    expect(angryTurn.systemPrompt).toContain('Do NOT force romance');
+    expect(angryTurn.systemPrompt).toContain('Ha ku qasbin shukaansi');
 
     // Noise messages are ignored by permanent memory extraction; selective memory retrieval prioritizes relevant facts
     expect(isTrivialNoiseMessage('ok')).toBe(true);
@@ -454,10 +455,10 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     });
     expect(continuedTurn.detectedMood).toBe('sad');
     expect(continuedTurn.closeness).toBe('deep_affection');
-    expect(continuedTurn.systemPrompt).toContain('NEVER ask "Ma is baran karnaa?" again');
+    expect(continuedTurn.systemPrompt).toContain('HA weydiin "Ma is baran karnaa?"');
     expect(continuedTurn.systemPrompt).toContain('Location: Muqdisho');
-    expect(continuedTurn.systemPrompt).toContain('DEEP AFFECTION');
-    expect(continuedTurn.systemPrompt).toContain('CONVERSATION CONTINUITY');
+    expect(continuedTurn.systemPrompt).toContain('Jacayl qoto dheer');
+    expect(continuedTurn.systemPrompt).toContain('XIDHIIDHKA SHEEKADA');
 
     // 7. Dynamic Discord name change -> immediately adopts the user's new Discord name
     const renamedTurn = afterRestart.prepareTurn({
@@ -531,7 +532,7 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
       message: 'Maanta aad baan u daalanahay murugo',
     });
     expect(sadFirst.nextStage).toBe('acquainted');
-    expect(sadFirst.systemPrompt).toContain('do NOT awkwardly ask "Ma is baran karnaa?"');
+    expect(sadFirst.systemPrompt).toContain('HA weydiin "Ma is baran karnaa?"');
   });
 
   it('accurately decodes 50+ everyday Somali messages across slang, typos, romance, jokes, emotions, Somali-English & multi-turn context', () => {
@@ -609,5 +610,111 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     expect(normalizeSomaliText('Maku jeceshahay')).toBe('ma i jeceshahay');
     expect(normalizeSomaliText('Maxa wadaa')).toBe('maxaad wadaa');
     expect(normalizeSomaliText('Xage joogta')).toBe('xaggee joogtaa');
+  });
+
+  it('resolves Somali romantic actor/recipient directions and catches unnatural calques in auditSomaliBatuuloReply', () => {
+    // Subject/object direction disambiguation across kisses, gifts, visits, dates & missing
+    expect(understandSomaliMessage('I dhunko macaanto')).toMatchObject({
+      intent: 'romantic_kiss_from_batuulo',
+      actorDirection: 'batuulo_to_user',
+    });
+    expect(understandSomaliMessage('Ma ku dhunkadaa?')).toMatchObject({
+      intent: 'romantic_kiss_to_batuulo',
+      actorDirection: 'user_to_batuulo',
+    });
+    expect(understandSomaliMessage('Ma kuu iman karaa galabta?')).toMatchObject({
+      intent: 'romantic_user_visits_batuulo',
+      actorDirection: 'user_to_batuulo',
+    });
+    expect(understandSomaliMessage('Ma ii imanaysaa?')).toMatchObject({
+      intent: 'romantic_come_over',
+      actorDirection: 'batuulo_to_user',
+    });
+    expect(understandSomaliMessage('Caawa xaggee ku kulannaa?')).toMatchObject({
+      intent: 'romantic_mutual_meetup',
+      actorDirection: 'mutual',
+    });
+    expect(understandSomaliMessage('Hadiyad maxaan kuu soo iibiyaa?')).toMatchObject({
+      intent: 'romantic_gift_offer',
+      actorDirection: 'user_to_batuulo',
+    });
+    expect(understandSomaliMessage('Hadiyad yar ii soo dir')).toMatchObject({
+      intent: 'romantic_gift_request',
+      actorDirection: 'batuulo_to_user',
+    });
+    expect(understandSomaliMessage('Ma ii xiistay maanta?')).toMatchObject({
+      intent: 'romantic_did_you_miss_me',
+      actorDirection: 'batuulo_to_user',
+    });
+    expect(understandSomaliMessage('Maxaad iiga heshaa aniga?')).toMatchObject({
+      intent: 'romantic_why_like_me',
+      actorDirection: 'batuulo_to_user',
+    });
+
+    // Grammar auditor MUST reject reported broken Somali calques & direction flips
+    const kissNlu = understandSomaliMessage('I dhunko');
+    expect(auditSomaliBatuuloReply('Iiga dhunkato hoos ka qorraxda', kissNlu).ok).toBe(false);
+    expect(auditSomaliBatuuloReply('Haa dee, laakiin dhabarka keliya', kissNlu).ok).toBe(false);
+    expect(
+      auditSomaliBatuuloReply('Haddii aan halkaas joogi lahaa dhabanka ayaan kaa dhunkan lahaa ❤️', kissNlu).ok
+    ).toBe(true);
+
+    const giftOfferNlu = understandSomaliMessage('Maxaan kuu soo qaadaa?');
+    expect(auditSomaliBatuuloReply('Iigu soo qaado dhoolla-caddeyn', giftOfferNlu).ok).toBe(false);
+    expect(auditSomaliBatuuloReply('Waxaad ii keeni kartaa dhoolla\u2011caddeyn', giftOfferNlu).ok).toBe(false);
+    expect(auditSomaliBatuuloReply('Ma jeclaan lahaa shukulaato macaan', giftOfferNlu).ok).toBe(false);
+    expect(
+      auditSomaliBatuuloReply('Adiga iyo kaftankaaga macaan baa igu filan, wax kale ma rabo ❤️', giftOfferNlu).ok
+    ).toBe(true);
+
+    const kissToBatuuloNlu = understandSomaliMessage('Aan dhabanka kaa dhunkado macaan');
+    expect(auditSomaliBatuuloReply('Haa, dhabanka ayaan kaa dhunkaday, macaan', kissToBatuuloNlu).ok).toBe(false);
+    expect(auditSomaliBatuuloReply('Waa ku dhunkadaa, gacal!', kissToBatuuloNlu).ok).toBe(false);
+
+    const complimentNlu = understandSomaliMessage('Hadalkaagu waa macaan qalbi');
+    expect(auditSomaliBatuuloReply('Hadalkaaga naxdin wacan buu i siiyay', complimentNlu).ok).toBe(false);
+    expect(auditSomaliBatuuloReply('Hadalkaagu waa macaan qalbi, Liibaan.', complimentNlu).ok).toBe(false);
+
+    const marryNlu = understandSomaliMessage('Ma ku guursadaa macaanto 😂');
+    expect(auditSomaliBatuuloReply('Maalin kasta kuu noqon lahaa ninkaaga.', marryNlu).ok).toBe(false);
+
+    const hugNlu = understandSomaliMessage('Hab diirran i sii');
+    expect(hugNlu.intent).toBe('romantic_gift_request');
+    expect(auditSomaliBatuuloReply('Dhabankaaga dhunkashadaada macaan i farxad gelin lahayd.', hugNlu).ok).toBe(false);
+    expect(polishBatuuloReply('Wcs macaan, qahwada waan kuu diyaarin lahaa.', { stripStrayWcs: true })).toBe(
+      'Qahwada waan kuu diyaarin lahaa.'
+    );
+    expect(polishBatuuloReply('Maku imaada, hadda kaliya erayo macaan ayaan kuu soo dirayaa.')).toBe(
+      'Hadda kaliya erayo macaan ayaan kuu soo dirayaa.'
+    );
+
+    const giftReqNlu = understandSomaliMessage('Hadiyad yar ii soo dir');
+    expect(
+      auditSomaliBatuuloReply('Waxaan jeclaan lahaa ubax ama shukulaato, adiga maxaad ii keeni lahayd?', giftReqNlu).ok
+    ).toBe(false);
+
+    const visitNlu = understandSomaliMessage('Ma kuu imaadaa caawa?');
+    expect(auditSomaliBatuuloReply('Haddii aan awoodi lahaa waan kuu imaan lahaa', visitNlu).ok).toBe(false);
+    expect(
+      auditSomaliBatuuloReply('Soo dhawoow macaan, haddii aad ii timaaddo shaah baan kuu karin lahaa ❤️', visitNlu).ok
+    ).toBe(true);
+
+    // Deterministic polisher fixes kuugu jeclahay, haddii aan halkan joogay, and dhabarka keliya
+    expect(polishBatuuloReply('Anigana aad baan kuugu jeclahay')).toBe('Anigana aad baan kuu jeclahay');
+    expect(polishBatuuloReply('Haddii aan halkan joogay waan ku arki lahaa')).toBe(
+      'Haddii aan halkaas joogi lahaa waan ku arki lahaa'
+    );
+    expect(polishBatuuloReply('Haa dee, dhabarka keliya!')).toBe('Haa dee, dhabanka keliya!');
+
+    // Repair prompt contains exact Somali guidance
+    const repairPrompt = buildSomaliGrammarRepairPrompt({
+      userName: 'Maxamed',
+      userMessage: 'I dhunko',
+      flawedDraft: 'Iiga dhunkato hoos ka qorraxda',
+      nlu: kissNlu,
+      issues: ['Qalad naxwe'],
+    });
+    expect(repairPrompt).toContain('Iiga dhunkato hoos ka qorraxda');
+    expect(repairPrompt).toContain('KHALADAADKA LA SAXAYO');
   });
 });

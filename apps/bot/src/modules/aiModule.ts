@@ -1,4 +1,10 @@
-import { BatuuloPersonaManager, normalizePersonality, polishBatuuloReply } from '@cardoso/ai';
+import {
+  auditSomaliBatuuloReply,
+  BatuuloPersonaManager,
+  buildSomaliGrammarRepairPrompt,
+  normalizePersonality,
+  polishBatuuloReply,
+} from '@cardoso/ai';
 import { getBotBySlug } from '@cardoso/shared';
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
 import type { BotModulePlugin } from '../registry/types.js';
@@ -401,12 +407,47 @@ export function createAiModulePlugin(): BotModulePlugin {
             systemPromptOverride: turn.systemPrompt,
             customHistory: turn.history,
             skipDefaultMemory: true,
-            temperature: 0.6,
+            temperature: 0.45,
             maxTokens: 360,
             allowOllamaFallback,
           });
 
-          const polished = polishBatuuloReply(result.reply);
+          const stripStrayWcs =
+            turn.nlu.intent !== 'greeting' && turn.nlu.intent !== 'how_are_you';
+          let polished = polishBatuuloReply(result.reply, { stripStrayWcs });
+          const grammarAudit = auditSomaliBatuuloReply(polished, turn.nlu);
+          if (!grammarAudit.ok) {
+            try {
+              const repairPrompt = buildSomaliGrammarRepairPrompt({
+                userName: turn.profile.preferredName,
+                userMessage: intent.prompt,
+                flawedDraft: polished,
+                nlu: turn.nlu,
+                issues: grammarAudit.issues,
+              });
+              const repaired = await ctx.aiEngine.chat({
+                prompt: intent.prompt,
+                userId: `${event.authorId}:repair`,
+                guildId: event.guildId,
+                systemPromptOverride: repairPrompt,
+                customHistory: [],
+                skipDefaultMemory: true,
+                temperature: 0.25,
+                maxTokens: 280,
+                allowOllamaFallback,
+              });
+              const repairedPolished = polishBatuuloReply(repaired.reply, { stripStrayWcs });
+              const reAudit = auditSomaliBatuuloReply(repairedPolished, turn.nlu);
+              if (
+                repairedPolished.length >= 3 &&
+                (reAudit.ok || reAudit.issues.length < grammarAudit.issues.length)
+              ) {
+                polished = repairedPolished;
+              }
+            } catch {
+              // Preserve the polished first reply if a secondary repair attempt hits rate limits
+            }
+          }
           const body =
             polished.length > 1950 ? `${polished.slice(0, 1947)}...` : polished;
 
