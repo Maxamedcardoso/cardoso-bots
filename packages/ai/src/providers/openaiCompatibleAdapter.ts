@@ -21,7 +21,7 @@ export class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   }) {
     this.apiKey = options.apiKey?.trim() ?? '';
     this.baseUrl = (options.baseUrl?.trim() || 'https://api.groq.com/openai/v1').replace(/\/$/, '');
-    this.model = options.model?.trim() || 'openai/gpt-oss-20b';
+    this.model = options.model?.trim() || 'openai/gpt-oss-120b';
     this.timeoutMs = options.timeoutMs ?? 20_000;
   }
 
@@ -43,6 +43,8 @@ export class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
         );
       if (candidates.length === 0) return null;
       return (
+        candidates.find((id) => /gpt-oss-120b/i.test(id)) ??
+        candidates.find((id) => /llama-3\.3-70b/i.test(id)) ??
         candidates.find((id) => /gpt-oss-20b/i.test(id)) ??
         candidates.find((id) => /qwen|llama|gpt-oss/i.test(id)) ??
         candidates[0] ??
@@ -116,12 +118,26 @@ export class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
     try {
       let response = await requestModel(this.model);
 
-      // If a provider retires the configured model (HTTP 404), auto-discover an active chat model once.
-      if (response.status === 404) {
+      // If a provider retires the configured model (HTTP 404) or hits per-model RPM cap (HTTP 429),
+      // try one alternate active free chat model on the same provider before falling back to local Ollama.
+      if (response.status === 404 || response.status === 429) {
         const discovered = await this.discoverFallbackChatModel(controller.signal);
-        if (discovered && discovered !== this.model) {
-          this.model = discovered;
-          response = await requestModel(this.model);
+        const altModel =
+          discovered && discovered !== this.model
+            ? discovered
+            : this.model === 'openai/gpt-oss-120b'
+              ? 'openai/gpt-oss-20b'
+              : this.model === 'openai/gpt-oss-20b'
+                ? 'openai/gpt-oss-120b'
+                : null;
+        if (altModel && altModel !== this.model) {
+          const retryResponse = await requestModel(altModel);
+          if (retryResponse.ok) {
+            if (response.status === 404) {
+              this.model = altModel;
+            }
+            response = retryResponse;
+          }
         }
       }
 

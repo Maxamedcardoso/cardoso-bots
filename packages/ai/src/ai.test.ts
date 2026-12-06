@@ -16,8 +16,10 @@ import {
   getSomaliaTimeOfDay,
   guardPromptInput,
   isTrivialNoiseMessage,
+  normalizeSomaliText,
   polishBatuuloReply,
   retrieveRelevantMemories,
+  understandSomaliMessage,
   type AiProviderAdapter,
 } from './index.js';
 
@@ -530,5 +532,82 @@ describe('@cardoso/ai Central AI Engine & Somali Language Quality', () => {
     });
     expect(sadFirst.nextStage).toBe('acquainted');
     expect(sadFirst.systemPrompt).toContain('do NOT awkwardly ask "Ma is baran karnaa?"');
+  });
+
+  it('accurately decodes 50+ everyday Somali messages across slang, typos, romance, jokes, emotions, Somali-English & multi-turn context', () => {
+    const cases: Array<{ text: string; expectedIntent: string }> = [
+      // 1. Salaanta (Greetings)
+      { text: 'Asc', expectedIntent: 'greeting' },
+      { text: 'Assc batuulo', expectedIntent: 'greeting' },
+      { text: 'Asalaamu calaykum', expectedIntent: 'greeting' },
+      { text: 'Salaan sare', expectedIntent: 'greeting' },
+      { text: 'Subax wanaagsan', expectedIntent: 'greeting' },
+      // 2. Sidee tahay / Iwaran (How are you & typos)
+      { text: 'Iwaran', expectedIntent: 'how_are_you' },
+      { text: 'ii waran', expectedIntent: 'how_are_you' },
+      { text: 'Kwrn', expectedIntent: 'how_are_you' },
+      { text: 'Iska waran', expectedIntent: 'how_are_you' },
+      { text: 'Seetahay', expectedIntent: 'how_are_you' },
+      { text: 'Side tahy', expectedIntent: 'how_are_you' },
+      // 3. Waan fiicanahay / Short replies
+      { text: 'Waan fiicanahay', expectedIntent: 'im_good' },
+      { text: 'Wan fiicnahy', expectedIntent: 'im_good' },
+      { text: 'Fcn alx', expectedIntent: 'im_good' },
+      { text: 'Alx', expectedIntent: 'im_good' },
+      { text: 'Im good qalbi', expectedIntent: 'im_good' },
+      // 4. Everyday questions & fused spellings
+      { text: 'Maxa wadaa', expectedIntent: 'what_are_you_doing' },
+      { text: 'Mxa wada', expectedIntent: 'what_are_you_doing' },
+      { text: 'Maxad qabanaysa', expectedIntent: 'what_are_you_doing' },
+      { text: 'Wyd batuulo', expectedIntent: 'what_are_you_doing' },
+      { text: 'Xage joogta', expectedIntent: 'where_are_you' },
+      { text: 'Xagee joogtaa', expectedIntent: 'where_are_you' },
+      { text: 'Where r u macaan', expectedIntent: 'where_are_you' },
+      { text: 'Maxa cusub', expectedIntent: 'whats_new' },
+      { text: 'Yaa tahay', expectedIntent: 'who_are_you' },
+      { text: 'Magacaa', expectedIntent: 'who_are_you' },
+      // 5. Romantic requests & love questions (including fast typos!)
+      { text: 'Maku imaada', expectedIntent: 'romantic_come_over' },
+      { text: 'Ma ii imanaysaa?', expectedIntent: 'romantic_come_over' },
+      { text: 'Ma ku imaadaa', expectedIntent: 'romantic_come_over' },
+      { text: 'Ii imow', expectedIntent: 'romantic_come_over' },
+      { text: 'Maku jeceshahay', expectedIntent: 'romantic_do_you_love_me' },
+      { text: 'Ma i jeceshahy', expectedIntent: 'romantic_do_you_love_me' },
+      { text: 'Do u love me', expectedIntent: 'romantic_do_you_love_me' },
+      { text: 'Waan ku xiisay', expectedIntent: 'romantic_miss_you' },
+      { text: 'Wan ku xisay', expectedIntent: 'romantic_miss_you' },
+      { text: 'Miss u qalbi', expectedIntent: 'romantic_miss_you' },
+      { text: 'Waan ku jeclahay', expectedIntent: 'romantic_love_you' },
+      { text: 'Wan ku jeclahy', expectedIntent: 'romantic_love_you' },
+      { text: 'Ubax ii soo qaad', expectedIntent: 'romantic_gift_request' },
+      { text: 'Shaah ii kari macaanto', expectedIntent: 'romantic_gift_request' },
+      { text: 'Hab i sii', expectedIntent: 'romantic_gift_request' },
+      { text: 'Xaggee iga maqneyd?', expectedIntent: 'where_have_you_been' },
+      // 6. Compliments & jokes
+      { text: 'Waad qurux badan tahay', expectedIntent: 'compliment' },
+      { text: 'Hahaha waad faantay 😂', expectedIntent: 'teasing_joke' },
+      { text: 'Kibir badnidaa lol', expectedIntent: 'teasing_joke' },
+      // 7. Anger, sadness, seriousness, confusion, AI honesty, gibberish
+      { text: 'Waan xanaaqsanahay iga aamus', expectedIntent: 'angry' },
+      { text: 'Maanta aad baan u daalanahay', expectedIntent: 'sad_tired' },
+      { text: 'Murugo iyo cidlo ayaan dareemayaa', expectedIntent: 'sad_tired' },
+      { text: 'Talo i sii dhibaato ayaa i haysata', expectedIntent: 'serious' },
+      { text: 'Ma fahmin maxaad u jeeddaa?', expectedIntent: 'confused' },
+      { text: 'AI miyaad tahay?', expectedIntent: 'ai_identity_check' },
+      { text: 'asdfghjklzxcv', expectedIntent: 'unclear_gibberish' },
+    ];
+
+    expect(cases.length).toBeGreaterThanOrEqual(50);
+    for (const c of cases) {
+      const res = understandSomaliMessage(c.text);
+      expect(res.intent, `Failed on "${c.text}"`).toBe(c.expectedIntent);
+    }
+
+    // Verify exact normalization of user's key examples
+    expect(normalizeSomaliText('Iwaran')).toContain('sidee tahay');
+    expect(normalizeSomaliText('Maku imaada')).toBe('ma ii imanaysaa');
+    expect(normalizeSomaliText('Maku jeceshahay')).toBe('ma i jeceshahay');
+    expect(normalizeSomaliText('Maxa wadaa')).toBe('maxaad wadaa');
+    expect(normalizeSomaliText('Xage joogta')).toBe('xaggee joogtaa');
   });
 });

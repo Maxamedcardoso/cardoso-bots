@@ -79,6 +79,11 @@ export class GeminiProviderAdapter implements AiProviderAdapter {
         parts: [{ text: m.content }],
       }));
 
+    // Gemini 2.5 Flash allocates internal thinking tokens inside maxOutputTokens;
+    // keep a generous output floor so short chat replies never truncate to empty text.
+    const isGemini25 = /2\.5/.test(this.model);
+    const safeMaxOutputTokens = Math.max(input.maxTokens ?? 600, isGemini25 ? 1024 : 300);
+
     const requestBody = JSON.stringify({
       systemInstruction: {
         parts: [{ text: input.systemPrompt }],
@@ -86,7 +91,7 @@ export class GeminiProviderAdapter implements AiProviderAdapter {
       contents,
       generationConfig: {
         temperature: input.temperature ?? 0.6,
-        maxOutputTokens: input.maxTokens ?? 600,
+        maxOutputTokens: safeMaxOutputTokens,
       },
     });
 

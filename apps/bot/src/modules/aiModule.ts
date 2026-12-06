@@ -401,8 +401,8 @@ export function createAiModulePlugin(): BotModulePlugin {
             systemPromptOverride: turn.systemPrompt,
             customHistory: turn.history,
             skipDefaultMemory: true,
-            temperature: 0.9,
-            maxTokens: 190,
+            temperature: 0.6,
+            maxTokens: 360,
             allowOllamaFallback,
           });
 

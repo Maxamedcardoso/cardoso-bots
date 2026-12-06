@@ -1,5 +1,6 @@
 export * from './types.js';
 export * from './language.js';
+export * from './somaliNlu.js';
 export * from './guardrails.js';
 export * from './personalities.js';
 export * from './batuulo.js';
