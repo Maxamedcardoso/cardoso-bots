@@ -828,7 +828,7 @@ export class FileBotConfigStore implements BotConfigStore {
     return this.mutate((data) => {
       const normalized: BatuuloStoredProfile = {
         ...profile,
-        facts: Array.isArray(profile.facts) ? profile.facts.slice(-10) : [],
+        facts: Array.isArray(profile.facts) ? profile.facts.slice(-16) : [],
         history: Array.isArray(profile.history) ? profile.history.slice(-20) : [],
         updatedAt: profile.updatedAt || new Date().toISOString(),
       };

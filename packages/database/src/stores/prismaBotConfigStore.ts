@@ -1166,7 +1166,7 @@ export class PrismaBotConfigStore implements BotConfigStore {
 
   async upsertBatuuloProfile(profile: BatuuloStoredProfile): Promise<BatuuloStoredProfile> {
     await this.ensureServerControlColumns();
-    const facts = Array.isArray(profile.facts) ? profile.facts.slice(-10) : [];
+    const facts = Array.isArray(profile.facts) ? profile.facts.slice(-16) : [];
     const history = Array.isArray(profile.history) ? profile.history.slice(-20) : [];
 
     const row = await this.prisma.batuuloProfile.upsert({

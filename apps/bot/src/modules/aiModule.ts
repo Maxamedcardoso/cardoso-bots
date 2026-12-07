@@ -1,9 +1,13 @@
 import {
-  auditSomaliBatuuloReply,
+  auditBatuuloReply,
   BatuuloPersonaManager,
+  BatuuloQualityTracker,
   buildSomaliGrammarRepairPrompt,
+  checkReplyRepetition,
+  detectBatuuloLanguageMode,
   normalizePersonality,
   polishBatuuloReply,
+  type BatuuloLanguageMode,
 } from '@cardoso/ai';
 import { getBotBySlug } from '@cardoso/shared';
 import { ChannelType, SlashCommandBuilder } from 'discord.js';
@@ -13,7 +17,7 @@ const CARDOSO_PREFIX_REGEX = /^cardoso(?:[\s,.:!?-]+|$)/i;
 const BATUULO_PREFIX_REGEX = /^@?b(?:aa|a)tuu?lo(?:[\s,.:!?-]+|$)/i;
 const BATUULO_AT_MENTION_REGEX = /(?:^|\s)@b(?:aa|a)tuu?lo(?=$|[\s,.:!?-])/i;
 const BATUULO_GREETING_REGEX =
-  /^(?:asc|wcs|wsc|assalamu\s*calaykum|salam|salaan|hey|hi|hello|yo|haye|macaanto|qalbi|abaayo)\s+@?b(?:aa|a)tuu?lo(?=$|[\s,.:!?-])/i;
+  /^(?:asc|wcs|wsc|assalamu\s*calaykum|salam|salaan|nabad|hee|hey|hi|hello|yo|haye|macaanto|qalbi|qlbi|abaayo)\s+@?b(?:aa|a)tuu?lo(?=$|[\s,.:!?-])/i;
 const BATUULO_TRAILING_REGEX = /(?:^|\s)@?b(?:aa|a)tuu?lo[\s!?.،,]*$/i;
 const BATUULO_ANY_WORD_REGEX = /\b@?b(?:aa|a)tuu?lo\b/i;
 
@@ -104,6 +108,7 @@ export function extractNaturalChatPrompt(event: {
 export function createAiModulePlugin(): BotModulePlugin {
   const definition = getBotBySlug('cardoso-ai')!;
   const batuulo = new BatuuloPersonaManager();
+  const qualityTracker = new BatuuloQualityTracker();
   const batuuloReplyIds = new Set<string>();
   const processedMessageIds = new Set<string>();
   const inFlightUsers = new Set<string>();
@@ -190,6 +195,31 @@ export function createAiModulePlugin(): BotModulePlugin {
         .setName('provider')
         .setDescription('Inspect configured Free-First AI providers & Ollama fallback')
     )
+    .addSubcommand((sub) =>
+      sub
+        .setName('feedback')
+        .setDescription('Rate your Batuulo conversation experience (1–5 stars)')
+        .addIntegerOption((opt) =>
+          opt
+            .setName('rating')
+            .setDescription('Rating from 1 (poor) to 5 (amazing)')
+            .setMinValue(1)
+            .setMaxValue(5)
+            .setRequired(true)
+        )
+        .addStringOption((opt) =>
+          opt
+            .setName('comment')
+            .setDescription('Optional short feedback to improve Batuulo')
+            .setMaxLength(200)
+            .setRequired(false)
+        )
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('quality')
+        .setDescription('View Batuulo Somali quality, repetition, latency & satisfaction metrics (Admin)')
+    )
     .toJSON();
 
   return {
@@ -211,6 +241,48 @@ export function createAiModulePlugin(): BotModulePlugin {
         );
         await interaction.reply({
           content: [`**CARDOSO Central AI Engine — Free-First Providers**`, ...lines].join('\n'),
+          ephemeral: true,
+        });
+        return;
+      }
+
+      if (sub === 'feedback') {
+        const rawRating = interaction.getIntegerOption('rating') ?? 5;
+        const comment = interaction.getStringOption('comment') ?? undefined;
+        const saved = qualityTracker.recordFeedback({
+          guildId,
+          userId: interaction.userId,
+          rating: rawRating,
+          comment,
+        });
+        await interaction.reply({
+          content: `Mahadsanid! Qiimeyntaada Batuulo (**${saved.rating}/5** ⭐) waa la diiwaangeliyey si tayada sheekada loo sii wanaajiyo.`,
+          ephemeral: true,
+        });
+        return;
+      }
+
+      if (sub === 'quality') {
+        if (!interaction.hasManageGuildPermission) {
+          await interaction.reply({
+            content:
+              'Permission denied: Manage Server permission is required to view Batuulo quality metrics.',
+            ephemeral: true,
+          });
+          return;
+        }
+        const snap = qualityTracker.getSnapshot(guildId);
+        const pct = (r: number) => `${Math.round(r * 100)}%`;
+        await interaction.reply({
+          content: [
+            '**Batuulo Conversation Quality & Satisfaction Metrics**',
+            `• Turns: **${snap.totalTurns}** · Unique users: **${snap.uniqueUsers}** · Return usage: **${pct(snap.returnUsageRate)}**`,
+            `• Somali quality pass rate: **${pct(snap.finalSomaliQualityRate)}** (first-pass: ${pct(snap.firstPassSomaliQualityRate)} · repaired: ${pct(snap.repairRate)})`,
+            `• Context understanding: **${pct(snap.contextUnderstandingRate)}** · Repetition rate: **${pct(snap.finalRepetitionRate)}** (draft: ${pct(snap.draftRepetitionRate)})`,
+            `• Response time: **${snap.avgLatencyMs}ms** avg (p95: ${snap.p95LatencyMs}ms)`,
+            `• Satisfaction index: **${pct(snap.avgSatisfactionScore)}** · User rating: **${snap.avgUserRating !== null ? `${snap.avgUserRating}/5 (${snap.feedbackCount})` : 'No ratings yet'}**`,
+            `• Languages: SO **${snap.languageBreakdown.so}** · EN **${snap.languageBreakdown.en}** · Mixed **${snap.languageBreakdown.mixed}**`,
+          ].join('\n'),
           ephemeral: true,
         });
         return;
@@ -309,13 +381,15 @@ export function createAiModulePlugin(): BotModulePlugin {
         }
         const status = ctx.aiEngine.memory.getStatus(guildId, interaction.userId);
         const optedOut = batuulo.isMemoryOptedOut(guildId, interaction.userId);
-        let batuuloProfile = optedOut ? null : batuulo.getProfile(guildId, interaction.userId);
+        let batuuloProfile = optedOut
+          ? null
+          : batuulo.getProfile(guildId, interaction.userId, retentionDays);
         if (!optedOut && !batuuloProfile) {
           const persisted = await ctx.store
             .getBatuuloProfile(guildId, interaction.userId)
             .catch(() => null);
           if (persisted) {
-            batuuloProfile = batuulo.hydrateProfile(persisted);
+            batuuloProfile = batuulo.hydrateProfile(persisted, retentionDays);
           }
         }
         await interaction.reply({
@@ -350,7 +424,7 @@ export function createAiModulePlugin(): BotModulePlugin {
       const modState = await ctx.store.getGuildModule(event.guildId, definition.id);
       const personality = normalizePersonality(modState?.config.personality);
       const allowOllamaFallback = modState?.config.fallbackToOllama !== false;
-      const retentionDays = Number(modState?.config.memoryRetentionDays ?? 7);
+      const retentionDays = Math.max(1, Number(modState?.config.memoryRetentionDays ?? 7) || 7);
 
       if (intent.mode === 'batuulo') {
         // Respect per-server Batuulo enable/channel settings
@@ -362,11 +436,13 @@ export function createAiModulePlugin(): BotModulePlugin {
         if (allowedChannelId && allowedChannelId !== event.channelId) return;
       }
 
+      let batuuloErrorLang: BatuuloLanguageMode = 'so';
       inFlightUsers.add(flightKey);
       try {
         void event.sendTyping?.().catch(() => undefined);
 
         if (intent.mode === 'batuulo') {
+          batuuloErrorLang = detectBatuuloLanguageMode(intent.prompt);
           const optedOut = batuulo.isMemoryOptedOut(event.guildId, event.authorId);
 
           if (!optedOut) {
@@ -376,17 +452,17 @@ export function createAiModulePlugin(): BotModulePlugin {
                 .listGuildBatuuloProfiles(event.guildId, 100)
                 .catch(() => []);
               for (const p of guildProfiles) {
-                if (!batuulo.getProfile(p.guildId, p.userId)) {
-                  batuulo.hydrateProfile(p);
+                if (!batuulo.getProfile(p.guildId, p.userId, retentionDays)) {
+                  batuulo.hydrateProfile(p, retentionDays);
                 }
               }
             }
-            if (!batuulo.getProfile(event.guildId, event.authorId)) {
+            if (!batuulo.getProfile(event.guildId, event.authorId, retentionDays)) {
               const persisted = await ctx.store
                 .getBatuuloProfile(event.guildId, event.authorId)
                 .catch(() => null);
               if (persisted) {
-                batuulo.hydrateProfile(persisted);
+                batuulo.hydrateProfile(persisted, retentionDays);
               }
             }
           }
@@ -397,7 +473,9 @@ export function createAiModulePlugin(): BotModulePlugin {
             displayName: event.authorDisplayName,
             username: event.authorUsername,
             message: intent.prompt,
+            retentionDays,
           });
+          batuuloErrorLang = turn.languageMode;
 
           const turnStartedAt = Date.now();
           const result = await ctx.aiEngine.chat({
@@ -407,47 +485,63 @@ export function createAiModulePlugin(): BotModulePlugin {
             systemPromptOverride: turn.systemPrompt,
             customHistory: turn.history,
             skipDefaultMemory: true,
-            temperature: 0.45,
-            maxTokens: 360,
+            temperature: turn.contextPlan.recommendedTemperature,
+            maxTokens: 320,
             allowOllamaFallback,
           });
 
-          const stripStrayWcs =
-            turn.nlu.intent !== 'greeting' && turn.nlu.intent !== 'how_are_you';
+          const stripStrayWcs = !/\basc\b/i.test(turn.nlu.normalizedSomali);
           let polished = polishBatuuloReply(result.reply, { stripStrayWcs });
-          const grammarAudit = auditSomaliBatuuloReply(polished, turn.nlu);
-          if (!grammarAudit.ok) {
+          const auditOpts = {
+            languageMode: turn.languageMode,
+            recentAssistantReplies: turn.recentAssistantReplies,
+            expectNoQuestion: turn.contextPlan.antiRepetition.avoidQuestion,
+          };
+          const firstAudit = auditBatuuloReply(polished, turn.nlu, auditOpts);
+          const draftRep = checkReplyRepetition(polished, turn.recentAssistantReplies);
+
+          let finalAudit = firstAudit;
+          let repaired = false;
+
+          if (!firstAudit.ok) {
             try {
               const repairPrompt = buildSomaliGrammarRepairPrompt({
                 userName: turn.profile.preferredName,
                 userMessage: intent.prompt,
                 flawedDraft: polished,
                 nlu: turn.nlu,
-                issues: grammarAudit.issues,
+                issues: firstAudit.issues,
+                languageMode: turn.languageMode,
+                avoidOpenings: turn.contextPlan.antiRepetition.avoidOpenings,
+                avoidNicknames: turn.contextPlan.antiRepetition.avoidNicknames,
               });
-              const repaired = await ctx.aiEngine.chat({
+              const repairedRes = await ctx.aiEngine.chat({
                 prompt: intent.prompt,
                 userId: `${event.authorId}:repair`,
                 guildId: event.guildId,
                 systemPromptOverride: repairPrompt,
-                customHistory: [],
+                customHistory: turn.history.slice(-4),
                 skipDefaultMemory: true,
-                temperature: 0.25,
+                temperature: 0.28,
                 maxTokens: 280,
                 allowOllamaFallback,
               });
-              const repairedPolished = polishBatuuloReply(repaired.reply, { stripStrayWcs });
-              const reAudit = auditSomaliBatuuloReply(repairedPolished, turn.nlu);
+              const repairedPolished = polishBatuuloReply(repairedRes.reply, { stripStrayWcs });
+              const reAudit = auditBatuuloReply(repairedPolished, turn.nlu, auditOpts);
               if (
                 repairedPolished.length >= 3 &&
-                (reAudit.ok || reAudit.issues.length < grammarAudit.issues.length)
+                (reAudit.ok || reAudit.issues.length < firstAudit.issues.length)
               ) {
                 polished = repairedPolished;
+                finalAudit = reAudit;
+                repaired = true;
               }
             } catch {
               // Preserve the polished first reply if a secondary repair attempt hits rate limits
             }
           }
+
+          const finalRep = checkReplyRepetition(polished, turn.recentAssistantReplies);
           const body =
             polished.length > 1950 ? `${polished.slice(0, 1947)}...` : polished;
 
@@ -474,6 +568,22 @@ export function createAiModulePlugin(): BotModulePlugin {
               await ctx.store.upsertBatuuloProfile(exported).catch(() => undefined);
             }
           }
+
+          qualityTracker.recordTurn({
+            guildId: event.guildId,
+            userId: event.authorId,
+            languageMode: turn.languageMode,
+            domain: turn.contextPlan.conversationDomain,
+            emotionalTone: turn.contextPlan.emotionalTone,
+            latencyMs: Date.now() - turnStartedAt,
+            firstPassGrammarOk: (firstAudit.grammarIssues?.length ?? 0) === 0,
+            finalGrammarOk: (finalAudit.grammarIssues?.length ?? 0) === 0,
+            repaired,
+            contextClear: !turn.nlu.isUnclear && turn.nlu.intent !== 'confused',
+            draftRepetitive: draftRep.isRepetitive,
+            finalRepetitive: finalRep.isRepetitive,
+            repetitionScore: finalRep.maxSimilarity,
+          });
 
           if (event.replyToMessage) {
             const sentId = await event.replyToMessage(body);
@@ -518,8 +628,27 @@ export function createAiModulePlugin(): BotModulePlugin {
           })
           .catch(() => undefined);
       } catch (error) {
-        const msg =
+        const rawMsg =
           error instanceof Error ? error.message : 'Waan ka xumahay, hadda ma jawaabi karo.';
+        let msg = rawMsg;
+        if (intent.mode === 'batuulo') {
+          if (/rate limit/i.test(rawMsg)) {
+            msg =
+              batuuloErrorLang === 'en'
+                ? 'Hold on a second, catch your breath and message me again in a moment. ❤️'
+                : 'Yar sug macaan, ilbiriqsi yar kadib ii soo qor. ❤️';
+          } else if (/security guardrails/i.test(rawMsg)) {
+            msg =
+              batuuloErrorLang === 'en'
+                ? 'Nice try, I keep my secrets close — talk to me normally instead.'
+                : 'Isku day fiican, sirteyda ma bixiyo — si caadi ah ila sheekayso.';
+          } else {
+            msg =
+              batuuloErrorLang === 'en'
+                ? 'My signal slipped for a second — try messaging me again shortly. ❤️'
+                : 'Waan ka xumahay, daqiiqad yar ayuu khadku igu go’ay — mar kale ii soo qor. ❤️';
+          }
+        }
         if (event.replyToMessage) {
           await event.replyToMessage(msg).catch(() => undefined);
         }

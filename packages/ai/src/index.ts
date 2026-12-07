@@ -4,6 +4,7 @@ export * from './somaliNlu.js';
 export * from './guardrails.js';
 export * from './personalities.js';
 export * from './batuulo.js';
+export * from './batuuloMetrics.js';
 export * from './memory.js';
 export * from './providers/geminiAdapter.js';
 export * from './providers/openaiCompatibleAdapter.js';

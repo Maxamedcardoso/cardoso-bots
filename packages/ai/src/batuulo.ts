@@ -5,13 +5,25 @@ import type {
   BatuuloStoredProfile,
 } from '@cardoso/shared';
 import type { AiChatMessage } from './types.js';
-import { understandSomaliMessage, type SomaliNluResult } from './somaliNlu.js';
+import {
+  detectBatuuloLanguageMode,
+  detectExplicitLanguageRequest,
+  type BatuuloLanguageMode,
+} from './language.js';
+import {
+  extractOpeningSignature,
+  extractUsedNicknames,
+  understandSomaliMessage,
+  type SomaliActorDirection,
+  type SomaliIntentKind,
+  type SomaliNluResult,
+} from './somaliNlu.js';
 
 export type BatuuloGender = BatuuloGenderKind;
 export type BatuuloRelationshipStage = BatuuloStageKind;
 
 /**
- * 7 explicit emotional moods for Batuulo's Emotional Intelligence engine.
+ * 7 core emotional moods (preserved for backward compatibility).
  */
 export type BatuuloUserMood =
   | 'happy'
@@ -21,6 +33,92 @@ export type BatuuloUserMood =
   | 'angry'
   | 'serious'
   | 'confused';
+
+/**
+ * Full 16-state Emotional Intelligence spectrum for Batuulo's Conversation Context Engine.
+ */
+export type BatuuloEmotionalTone =
+  | 'happy'
+  | 'excited'
+  | 'sad'
+  | 'lonely'
+  | 'angry'
+  | 'hurt_by_batuulo'
+  | 'romantic'
+  | 'shy'
+  | 'playful'
+  | 'serious'
+  | 'confused'
+  | 'attention_seeking'
+  | 'reassurance_seeking'
+  | 'apologetic'
+  | 'boundary_pause'
+  | 'neutral';
+
+export type BatuuloConversationDomain =
+  | 'romantic'
+  | 'humorous'
+  | 'emotional'
+  | 'serious'
+  | 'ordinary'
+  | 'identity';
+
+export type BatuuloResponseStrategy =
+  | 'dark_romantic_flirt'
+  | 'warm_greeting'
+  | 'apologize_peacefully'
+  | 'forgive_warmly'
+  | 'compliment_charmingly'
+  | 'comfort_empathy'
+  | 'playful_banter'
+  | 'mature_discussion'
+  | 'ordinary_witty_chat'
+  | 'respectful_pause'
+  | 'honest_ai_disclosure'
+  | 'brief_clarification'
+  | 'warm_reassurance';
+
+export type BatuuloConversationMove =
+  | 'affectionate_comment'
+  | 'playful_tease'
+  | 'dark_romantic_remark'
+  | 'short_joke'
+  | 'sweet_compliment'
+  | 'curious_question'
+  | 'natural_observation'
+  | 'warm_reassurance'
+  | 'peaceful_apology'
+  | 'direct_answer';
+
+export interface BatuuloAntiRepetitionDirectives {
+  avoidOpenings: string[];
+  avoidNicknames: string[];
+  avoidQuestion: boolean;
+  suggestedNicknames: string[];
+}
+
+/**
+ * Internal pre-generation reasoning plan produced by the Conversation Context Engine
+ * before every single Batuulo response.
+ */
+export interface BatuuloContextPlan {
+  userMeaning: {
+    intent: SomaliIntentKind;
+    normalizedSomali: string;
+    actorDirection: SomaliActorDirection;
+    isUnclear: boolean;
+  };
+  previousTurnSummary: string | null;
+  isShortFollowUp: boolean;
+  emotionalTone: BatuuloEmotionalTone;
+  conversationDomain: BatuuloConversationDomain;
+  responseStrategy: BatuuloResponseStrategy;
+  languageMode: BatuuloLanguageMode;
+  conversationMove: BatuuloConversationMove;
+  recentQuestionStreak: number;
+  antiRepetition: BatuuloAntiRepetitionDirectives;
+  recommendedTemperature: number;
+}
 
 export type BatuuloContextKind =
   | 'identity_question'
@@ -49,9 +147,10 @@ export interface BatuuloUserProfile {
 const MAX_BATUULO_PROFILES = 600;
 const MAX_STORED_HISTORY_MESSAGES = 16; // Stored persistently per guildId:userId
 const MAX_PROMPT_HISTORY_MESSAGES = 8; // Sent to AI per turn to stay fast & save tokens
-const MAX_REMEMBERED_FACTS = 10;
-const MAX_RETRIEVED_FACTS_PER_TURN = 5;
-const PROFILE_TTL_MS = 60 * 24 * 60 * 60 * 1000; // 60 days
+const MAX_REMEMBERED_FACTS = 16;
+const MAX_RETRIEVED_FACTS_PER_TURN = 6;
+const DEFAULT_PROFILE_TTL_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const SOMALI_AND_COMMON_MALE_NAMES = new Set([
   'maxamed',
@@ -394,73 +493,112 @@ const INTRO_NAME_STOPWORDS = new Set([
   'cusub',
 ]);
 
-// Consistent Batuulo personality shades rotated in pure everyday Somali (NO artificial poetic triggers)
+// Rich Dark Romantic & conversational personality shades (everyday natural voice — ZERO purple prose!)
 const VARIATION_FLAVORS = [
-  'Kalgacal diirran oo deggan, hadal macaan oo fudud.',
-  'Kaftan macaan oo qosol leh iyo dabacsanaan.',
-  'Xishood yar oo qurux badan iyo jacayl dabacsan.',
-  'Kalsooni iyo hadal toos ah oo qalbiga taabta.',
-  'Qalbi-dejin, daneyn dhab ah, iyo hadal naxariis leh.',
-  'Kaftan caqli badan oo firfircoon oo xiiso leh.',
+  'Kalsooni deggan, soo jiidasho qarsoon, iyo hadal gaaban oo qalbiga taabta (maanso la’aan).',
+  'Kaftan macaan oo qosol leh iyo dabacsanaan degdeg ah.',
+  'Xishood yar oo qurux badan oo la socda kalgacal fudud.',
+  'Kalsooni buuxda, amaan toos ah, iyo hadal xiiso leh.',
+  'Qalbi-dejin, daneyn dhab ah, iyo hadal naxariis leh oo deggan.',
+  'Kaftan caqli badan oo firfircoon oo aan caajis lahayn.',
+  'Jacayl deggan oo qoraal gaaban, fudud, oo xasuus reeba.',
+  'Sheeko maalinle ah oo dabiici ah, caqli badan, iyo kaftan fudud.',
 ];
 
-// Sentence structure variation in pure Somali so replies stay short, natural, and varied
-const SENTENCE_STRUCTURES = [
-  'QAABKA: Qor 1 jumlad oo cad (HA ku darin su’aal dhammaadka). Ha ku bilaabin "Qalbi" ama "Macaan".',
-  'QAABKA: Qor 1–2 jumladood oo fudud oo ku dhammaanaya hal su’aal oo dabiici ah.',
-  'QAABKA: Jawaab gaaban oo degdeg ah (6–14 eray, su’aal la’aan).',
-  'QAABKA: Hadal kalgacal leh oo ay la socoto kaftan yar. Ha ku bilaabin "Qalbi" ama "Macaan".',
-  'QAABKA: Si toos ah uga jawaab hadalka isticmaalaha, adigoo ku dari kara kaftan fudud.',
-  'QAABKA: Hal jumlad oo dabacsan oo qalbiga taabata (su’aal la’aan, 0–1 emoji).',
-];
-
-// Natural everyday Somali nicknames (never start every message with one; rotate subtly!)
-const SOMALI_ROMANTIC_VOCAB_GROUPS = [
-  ['macaan', 'qalbi'],
-  ['gacaliye', 'macaane'],
-  ['qalbi', 'gacaliye'],
-  ['macaan', 'noloshayda'],
-  ['gacaliye', 'qalbigayga'],
-  ['macaane', 'qalbi'],
+// Full varied Somali Dark Romantic vocabulary (filtered dynamically to prevent nickname overuse)
+export const DARK_ROMANTIC_VOCAB_POOL: readonly string[] = [
+  'Qalbigayga',
+  'Macaan',
+  'Gacaliyahayga',
+  'Boqorkaygii',
+  'Jacaylkaygii',
+  'Noloshayda',
+  'Naftayda',
+  'Quruxlow',
+  'Indhahayga',
+  'Xabiibkayga',
+  'Farxaddayda',
+  'Macaane',
+  'Gacaliye',
+  'Qalbi',
 ];
 
 // Proactive affection sparks Batuulo can weave naturally when the mood fits (never forced!)
-const PROACTIVE_AFFECTION_SPARKS = [
-  'Maanta adigaan kaa fikirayay.',
-  'Hadalkaaga waan jeclahay.',
-  'Waan kuu xiisay.',
-  'Xaggee iga maqneyd?',
-  'Waan ku jeclahay.',
-  'Ii kaalay macaan.',
+const PROACTIVE_AFFECTION_SPARKS_SO = [
+  'Wax yar ayaan kaa fikirayay.',
+  'Hadalkaagu jawi gaar ah buu ii sameeyaa.',
+  'Aad baan kuu xiisay, xaggee iga maqneyd?',
+  'Adigaa qalbigayga meel gaar ah ka degay.',
+  'Qoraalkaagu marka uu soo dhaco, jawigu wuu is beddelaa.',
+  'Maanta adigaa maskaxdayda ku soo laabanayay.',
 ];
 
-// Compact universal everyday Somali voice anchors (no topic-specific words like ubax/shaah that bleed into unrelated turns!)
-const SOMALI_FEW_SHOT_VOICE = [
-  'TUSAALOOYIN AF-SOOMAALI DABIICI AH:',
-  '- "Asc" -> "Wcs macaan, sidee tahay maanta? ❤️"',
-  '- "Iwaran" -> "Waan fiicanahay, adiguna sidee tahay qalbi? ❤️"',
-  '- "Waan kuu xiisay" -> "Anigana aad baan kuugu xiisay, xaggee maanta ku maqnayd? ❤️"',
-  '- "Waan ku jeclahay" -> "Anigana aad baan kuu jeclahay, macaan ❤️"',
+const PROACTIVE_AFFECTION_SPARKS_EN = [
+  'I was just thinking about you.',
+  'Your messages always change the mood around here.',
+  'You have a quiet way of staying on my mind.',
+  'You always show up right when the night gets interesting.',
+];
+
+// Style anchors (explicitly NOT fixed templates — Batuulo generates fresh contextual replies)
+const SOMALI_STYLE_ANCHORS = [
+  'TUSAALOOYIN QAABKA CODKA BATUULO (HA U QAADAN QORAAL GO’AN — CURIN CUSUB SAMEE MARKA KASTA):',
+  '- "Hee qalbi." -> "Hee boqorkaygii, xaggee iga maqneyd? 😘"',
+  '- "Iwaran?" -> "Waan fiicanahay macaane, adiguna sidee tahay? ❤️"',
+  '- "Maxaad wadaa?" -> "Wax yar ayaan kaa fikirayay, ma i xiistay? 🥰"',
+  '- "Ma i jeceshahay?" -> "Haddii aanan ku jeclayn, maxaan qalbigaaga ugu mashquuli lahaa? ❤️"',
+  '- "I amaan." -> "Ninkaaga qurux iyo kalsooni baa isku kaa raacay. 😍"',
+  '- "Waad iga xanaajisay." -> "Ii sheeg qaladkaygii, gacaliye, aan kaa raalli geliyo. ❤️"',
+].join('\n');
+
+const ENGLISH_STYLE_ANCHORS = [
+  'BATUULO VOICE STYLE ANCHORS (INSPIRATION ONLY — ALWAYS GENERATE FRESH REPLIES):',
+  '- "Hey Batuulo" -> "Well look who finally showed up, where have you been hiding? 😘"',
+  '- "Do you love me?" -> "If I didn’t have a soft spot for you, why would you be on my mind so much? ❤️"',
+  '- "Compliment me" -> "Confidence and charm look dangerously good on you, honestly. 😍"',
+  '- "You upset me" -> "Tell me where I went wrong, let me make peace with you properly. ❤️"',
+].join('\n');
+
+const MIXED_STYLE_ANCHORS = [
+  'BATUULO SOMALI-ENGLISH VOICE ANCHORS (INSPIRATION ONLY — GENERATE FRESH REPLIES):',
+  '- "Hey qalbi, wyd?" -> "Wax yar ayaan kaa fikirayay honestly, ma i xiistay? 🥰"',
+  '- "Busy baan ahay today" -> "Iska naso xoogaa macaan, shaqadu yaysan kaa badin. ❤️"',
+  '- "Miss u batuulo" -> "Anigana I missed you more, goormaad ii soo noqonaysaa? 😘"',
 ].join('\n');
 
 export function getSomaliaTimeOfDay(now: Date = new Date()): {
   period: 'subax' | 'galab' | 'fiid' | 'saq-dhexe';
   hintSomali: string;
+  hintEnglish: string;
 } {
   // Somalia / East Africa Time (UTC+3)
   const eatHour = (now.getUTCHours() + 3) % 24;
   if (eatHour >= 5 && eatHour <= 11) {
-    return { period: 'subax', hintSomali: 'Waa subax (EAT) — haddii ku habboon subax wanaagsan.' };
+    return {
+      period: 'subax',
+      hintSomali: 'Waa subax (EAT) — haddii ku habboon subax wanaagsan.',
+      hintEnglish: 'It is morning (East Africa Time).',
+    };
   }
   if (eatHour >= 12 && eatHour <= 17) {
-    return { period: 'galab', hintSomali: 'Waa duhur/galab (EAT).' };
+    return {
+      period: 'galab',
+      hintSomali: 'Waa duhur/galab (EAT).',
+      hintEnglish: 'It is afternoon (East Africa Time).',
+    };
   }
   if (eatHour >= 18 && eatHour <= 22) {
-    return { period: 'fiid', hintSomali: 'Waa fiid/habeen (EAT) — jawi deggan oo sheeko.' };
+    return {
+      period: 'fiid',
+      hintSomali: 'Waa fiid/habeen (EAT) — jawi deggan oo sheeko Dark Romantic ah.',
+      hintEnglish: 'It is evening (East Africa Time) — calm, atmospheric mood.',
+    };
   }
   return {
     period: 'saq-dhexe',
-    hintSomali: 'Waa habeen dambe / saq-dhexe (EAT) — haddii ku habboon si kaftan ah u dareen inuu wali soo jeedo.',
+    hintSomali:
+      'Waa habeen dambe / saq-dhexe (EAT) — haddii ku habboon si sir-qarsoon oo kaftan ah u dareen inuu wali soo jeedo.',
+    hintEnglish: 'It is late night (East Africa Time) — quiet midnight vibe.',
   };
 }
 
@@ -496,11 +634,16 @@ export function polishBatuuloReply(
     text = text.slice(1, -1).trim();
   }
 
-  // 3. Remove bold **text** first, then strip asterisk roleplay stage directions (*smiles*, *laughs*, *blushes*)
+  // 3. Remove stray markdown code fences, bold **text**, then strip asterisk roleplay stage directions (*smiles*, *laughs*, *blushes*)
+  text = text.replace(/```[a-z]*\s*/gi, '').replace(/```/g, '');
   text = text.replace(/\*\*([^*\n]+)\*\*/g, '$1');
   text = text.replace(/\*[^*\n]{1,36}\*/g, (match) => {
     const inner = match.slice(1, -1).trim();
-    if (/^(smiles?|laughs?|blush(?:es)?|giggles?|winks?|sighs?|hugs?|grins?|chuckles?|dhoolla|qosol)/i.test(inner)) {
+    if (
+      /^(smiles?|laughs?|blush(?:es)?|giggles?|winks?|sighs?|hugs?|grins?|chuckles?|smirks?|whispers?|dhoolla|qosol)/i.test(
+        inner
+      )
+    ) {
       return '';
     }
     return inner;
@@ -509,9 +652,12 @@ export function polishBatuuloReply(
   // 4. Replace AI Unicode em-dashes/en-dashes with natural texting commas
   text = text.replace(/\s*[—–]\s*/g, ', ');
 
-  // 5. Remove robotic customer-support closers, leading raw-slang echoes, stray Wcs, and deterministic 1-word Somali grammar slips
+  // 5. Remove robotic customer-support closers (Somali & English), leading raw-slang echoes, stray Wcs, and deterministic Somali grammar slips
   text = text
-    .replace(/\s*(?:sideen\s+kuu\s+caawin\s+karaa(?:\s+maanta)?\??|haddii\s+aad\s+wax\s+kale\s+u\s+baahato\s+ii\s+sheeg\.?)/gi, '')
+    .replace(
+      /\s*(?:sideen\s+kuu\s+caawin\s+karaa(?:\s+maanta)?\??|haddii\s+aad\s+wax\s+kale\s+u\s+baahato\s+ii\s+sheeg\.?|how\s+can\s+i\s+(?:help|assist)\s+you(?:\s+today)?\??|let\s+me\s+know\s+if\s+you\s+need\s+anything\s+else\.?)/gi,
+      ''
+    )
     .replace(/^waad\s+salaaman\s+tahay!?\s*/i, '')
     .replace(
       /^(?:iwaran|kwrn|alx\s+fcn|maku\s+imaada|maku\s+jeceshahay)[!?,.\s]+(?=\S{4,})/i,
@@ -523,12 +669,16 @@ export function polishBatuuloReply(
     )
     .replace(/\bdhabarka\s+keliya\b/gi, 'dhabanka keliya')
     .replace(/\bdhabarka\s+ayaan\s+kaa\s+dhunkan/gi, 'dhabanka ayaan kaa dhunkan')
+    .replace(/\bdhunkayn\b/gi, 'dhunkan')
     .replace(/\bkibrin\s+ah\b/gi, 'kibir ah')
     .replace(/\bjoogitaankiisu\s+(?:waa\s+)?kugu\s+filan/gi, 'joogitaankaaga ayaa igu filan')
     .replace(/\bqalbigaaga\s+dhex(?=\s*[.!?,]|$)/gi, 'qalbigaaga dhexdiisa');
 
   if (options?.stripStrayWcs) {
-    text = text.replace(/^wcs(?:\s+(?:macaan|qalbi|gacaliye|[A-Z][a-z]+))?[,!.\s]+(?=\S{4,})/i, '');
+    text = text.replace(
+      /^wcs(?:\s+(?:macaan|qalbi|gacaliye|boqorkaygii|[A-Z][a-z]+))?[,!.\s]+(?=\S{4,})/i,
+      ''
+    );
   }
 
   // 6. Keep single natural Discord bubble without awkward multi-paragraph breaks & restore capitalization after prefix stripping
@@ -627,6 +777,19 @@ export function extractIntroducedName(message: string): string | null {
 }
 
 /**
+ * Checks whether a message contains sensitive PII/secrets that MUST NEVER be persisted to memory.
+ */
+export function containsSensitivePersonalData(message: string): boolean {
+  return (
+    /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i.test(message) ||
+    /\b(?:\+?\d[\s\-().]*){9,16}\b/.test(message) ||
+    /\b(password|passcode|pin\s+code|credit\s+card|ssn|api[\s_-]*key|secret\s+token|furaha\s+sirta)\b/i.test(
+      message
+    )
+  );
+}
+
+/**
  * Checks whether a message is low-signal noise ("ok", "haha", "👍") that should NOT
  * trigger permanent memory writes.
  */
@@ -641,23 +804,33 @@ export function isTrivialNoiseMessage(message: string): boolean {
   );
 }
 
+export function getPreferredLanguageFromFacts(facts: string[]): BatuuloLanguageMode | undefined {
+  const entry = facts.find((f) => f.toLowerCase().startsWith('language:'));
+  if (!entry) return undefined;
+  const val = entry.slice('language:'.length).trim().toLowerCase();
+  if (val === 'so' || val === 'en' || val === 'mixed') return val;
+  return undefined;
+}
+
 /**
- * Extracts ONLY meaningful real details explicitly shared by the user.
- * Never saves random filler messages and never invents memories.
+ * Extracts ONLY meaningful non-sensitive real details explicitly shared by the user:
+ * preferred nickname, language preference, favorite topics, humor preferences,
+ * location, work/study, likes/dislikes, age, and relevant ongoing discussions.
+ * Never saves random filler messages, sensitive PII, or invented memories.
  */
 export function extractRememberedFacts(message: string, existingFacts: string[] = []): string[] {
-  if (isTrivialNoiseMessage(message)) {
+  if (isTrivialNoiseMessage(message) || containsSensitivePersonalData(message)) {
     return [...existingFacts];
   }
 
   const next = [...existingFacts];
-  const addFact = (label: string, rawVal: string | undefined) => {
+  const upsertFact = (label: string, rawVal: string | undefined) => {
     const clean = (rawVal ?? '')
       .replace(/[.!?,،;]+$/g, '')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, 48);
-    if (clean.length < 2) return;
+      .slice(0, 52);
+    if (clean.length < 2 || containsSensitivePersonalData(clean)) return;
     const prefix = `${label}: `;
     const idx = next.findIndex((f) => f.toLowerCase().startsWith(prefix.toLowerCase()));
     const entry = `${prefix}${clean}`;
@@ -668,32 +841,77 @@ export function extractRememberedFacts(message: string, existingFacts: string[] 
     }
   };
 
+  // Explicit preferred nickname ("igu wac Boqor", "ii bixi King", "call me Boss")
+  const nickMatch = message.match(
+    /(?:igu\s+wac|ii\s+wac|ii\s+bixi|naanaystaydu\s+waa|call\s+me|nickname\s+is)\s+([a-zA-Z'\-]{2,22})/i
+  );
+  if (nickMatch?.[1] && !INTRO_NAME_STOPWORDS.has(nickMatch[1].toLowerCase())) {
+    upsertFact('Nickname', capitalizeWord(nickMatch[1].toLowerCase()));
+  }
+
+  // Explicit language preference
+  const explicitLang = detectExplicitLanguageRequest(message);
+  if (explicitLang) {
+    upsertFact('Language', explicitLang);
+  }
+
+  // Humor preference
+  if (
+    /\b(kaftan\s+(?:baan|waan)\s+jeclahay|kaftan\s+badan|love\s+jokes|like\s+teasing|make\s+me\s+laugh)\b/i.test(
+      message
+    )
+  ) {
+    upsertFact('Humor', 'playful');
+  } else if (
+    /\b(ha\s+ila\s+kaftamin|kaftan\s+ma\s+jecli|no\s+jokes|be\s+serious|prefer\s+calm)\b/i.test(
+      message
+    )
+  ) {
+    upsertFact('Humor', 'calm');
+  }
+
   const locMatch = message.match(
     /(?:waxaan\s+joogaa|waxaan\s+ku\s+noolahay|waxaan\s+deganahay|waxaan\s+ka\s+imid|i\s+live\s+in|i'?m\s+from|i'?m\s+in)\s+([a-zA-Z0-9'\-\s]{2,36})/i
   );
   if (locMatch?.[1]) {
-    addFact('Location', locMatch[1].split(/\b(?:oo|iyo|laakiin|but|and)\b/i)[0]);
+    upsertFact('Location', locMatch[1].split(/\b(?:oo|iyo|laakiin|but|and)\b/i)[0]);
   }
 
   const workMatch = message.match(
     /(?:waxaan\s+bartaa|waxaan\s+ka\s+shaqeeyaa|shaqadaydu\s+waa|i\s+study|i\s+work\s+(?:as|in|at))\s+([a-zA-Z0-9'\-\s]{2,42})/i
   );
   if (workMatch?.[1]) {
-    addFact('Work/Study', workMatch[1].split(/\b(?:oo|iyo|laakiin|but|and)\b/i)[0]);
+    upsertFact('Work/Study', workMatch[1].split(/\b(?:oo|iyo|laakiin|but|and)\b/i)[0]);
   }
 
   const likeMatch = message.match(
-    /(?:waxaan\s+jeclahay|aad\s+baan\s+u\s+jeclahay|i\s+love|i\s+like)\s+(?!in\s+aan|inaad|adiga|batuulo)([a-zA-Z0-9'\-\s]{3,42})/i
+    /(?:waxaan\s+jeclahay|aad\s+baan\s+u\s+jeclahay|i\s+love|i\s+like)\s+(?!in\s+aan|inaad|adiga|batuulo|you\b)([a-zA-Z0-9'\-\s]{3,42})/i
   );
   if (likeMatch?.[1]) {
-    addFact('Likes', likeMatch[1].split(/\b(?:oo|laakiin|but)\b/i)[0]);
+    upsertFact('Likes', likeMatch[1].split(/\b(?:oo|laakiin|but)\b/i)[0]);
   }
 
   const dislikeMatch = message.match(
     /(?:waxaan\s+necbahay|ma\s+jecli|i\s+hate|i\s+dislike)\s+([a-zA-Z0-9'\-\s]{3,40})/i
   );
   if (dislikeMatch?.[1]) {
-    addFact('Dislikes', dislikeMatch[1].split(/\b(?:oo|laakiin|but)\b/i)[0]);
+    upsertFact('Dislikes', dislikeMatch[1].split(/\b(?:oo|laakiin|but)\b/i)[0]);
+  }
+
+  // Favorite topic mentions
+  const topicMatch = message.match(
+    /\b(kubadda\s+cagta|football|coding|programming|javascript|python|anime|heeso|music|buugaag|books|qahwo|coffee|safar|travel|gaming)\b/i
+  );
+  if (topicMatch?.[1]) {
+    upsertFact('Topic', topicMatch[1]);
+  }
+
+  // Meaningful ongoing event/discussion (exam, project, trip, match)
+  const ongoingMatch = message.match(
+    /(?:waxaan\s+u\s+diyaar\s+garoobayaa|waxaan\s+dhisayaa|waxaan\s+leeyahay\s+imtixaan|i'?m\s+working\s+on|i\s+have\s+an?\s+exam(?:\s+in)?|preparing\s+for)\s+([a-zA-Z0-9'\-\s]{3,44})/i
+  );
+  if (ongoingMatch?.[1]) {
+    upsertFact('Ongoing', ongoingMatch[1].split(/\b(?:oo|laakiin|but)\b/i)[0]);
   }
 
   const ageMatch = message.match(
@@ -702,7 +920,7 @@ export function extractRememberedFacts(message: string, existingFacts: string[] 
   if (ageMatch?.[1]) {
     const num = Number(ageMatch[1]);
     if (num >= 18 && num <= 70) {
-      addFact('Age', `${num}`);
+      upsertFact('Age', `${num}`);
     }
   }
 
@@ -720,9 +938,9 @@ export function retrieveRelevantMemories(
 ): string[] {
   if (facts.length <= maxFacts) return [...facts];
 
+  const lowerMsg = currentMessage.toLowerCase();
   const queryTokens = new Set(
-    currentMessage
-      .toLowerCase()
+    lowerMsg
       .replace(/[^a-z0-9\s]/g, ' ')
       .split(/\s+/)
       .filter((t) => t.length >= 3)
@@ -734,14 +952,23 @@ export function retrieveRelevantMemories(
     for (const token of queryTokens) {
       if (lower.includes(token)) score += 5;
     }
-    if (lower.startsWith('location:') && /(xagee|magaalo|where|joog|city|weather|cimil)/.test(currentMessage.toLowerCase())) {
+    if (lower.startsWith('nickname:') || lower.startsWith('language:') || lower.startsWith('humor:')) {
+      score += 2.5;
+    }
+    if (lower.startsWith('location:') && /(xagee|magaalo|where|joog|city|weather|cimil|roob)/.test(lowerMsg)) {
       score += 4;
     }
-    if (lower.startsWith('work/study:') && /(shaqo|waxbarasho|jaamacad|study|work|daal|busy)/.test(currentMessage.toLowerCase())) {
+    if (lower.startsWith('work/study:') && /(shaqo|waxbarasho|jaamacad|study|work|daal|busy|imtixaan)/.test(lowerMsg)) {
       score += 4;
     }
-    if (lower.startsWith('likes:') && /(jecel|xiis|favorite|ubax|qahwo|shaah|music|ciyaar)/.test(currentMessage.toLowerCase())) {
+    if (lower.startsWith('likes:') && /(jecel|xiis|favorite|ubax|qahwo|shaah|music|ciyaar|cunto)/.test(lowerMsg)) {
       score += 4;
+    }
+    if (lower.startsWith('topic:') && /(kubad|code|barnaamij|music|filim|buug|ciyaar|game)/.test(lowerMsg)) {
+      score += 4;
+    }
+    if (lower.startsWith('ongoing:')) {
+      score += 3;
     }
     return { fact, score };
   });
@@ -753,14 +980,84 @@ export function retrieveRelevantMemories(
 }
 
 /**
- * Detects all 7 emotional moods: happy, sad, romantic, playful, angry, serious, confused.
+ * Detects full 16-state emotional tone for the Conversation Context Engine.
+ */
+export function detectEmotionalTone(message: string, nlu?: SomaliNluResult): BatuuloEmotionalTone {
+  const resolvedNlu = nlu ?? understandSomaliMessage(message);
+  const m = message.toLowerCase();
+
+  switch (resolvedNlu.intent) {
+    case 'apology_needed':
+      return 'hurt_by_batuulo';
+    case 'user_apology':
+      return 'apologetic';
+    case 'boundary_pause':
+      return 'boundary_pause';
+    case 'angry':
+      return 'angry';
+    case 'sad_tired':
+      return 'sad';
+    case 'lonely':
+      return 'lonely';
+    case 'confused':
+      return 'confused';
+    case 'serious':
+    case 'ai_identity_check':
+      return 'serious';
+    case 'shy_moment':
+      return 'shy';
+    case 'reassurance_request':
+      return 'reassurance_seeking';
+    case 'attention_call':
+    case 'where_have_you_been':
+      return 'attention_seeking';
+    case 'compliment_request':
+    case 'compliment':
+    case 'romantic_come_over':
+    case 'romantic_user_visits_batuulo':
+    case 'romantic_can_i_see_you':
+    case 'romantic_mutual_meetup':
+    case 'romantic_kiss_from_batuulo':
+    case 'romantic_kiss_to_batuulo':
+    case 'romantic_where_kiss':
+    case 'romantic_do_you_love_me':
+    case 'romantic_miss_you':
+    case 'romantic_did_you_miss_me':
+    case 'romantic_love_you':
+    case 'romantic_why_like_me':
+    case 'romantic_gift_request':
+    case 'romantic_gift_offer':
+      return 'romantic';
+    case 'teasing_joke':
+      return 'playful';
+    case 'ordinary_topic':
+      return 'neutral';
+    default:
+      break;
+  }
+
+  if (/\b(excited|guul(?:aystay)?|qatar|amazing|awesome|yay|wuuw|woow|farxad\s+weyn)\b/i.test(m) || /!{2,}/.test(m)) {
+    return 'excited';
+  }
+  if (/\b(farxad|faraxsan(?:ahay)?|wacan|fiican(?:ahay)?|fcn|alx|alxd|happy|great|good|mahadsanid|mhdsnd)\b/i.test(m)) {
+    return 'happy';
+  }
+  if (resolvedNlu.intent === 'greeting' || resolvedNlu.intent === 'how_are_you' || resolvedNlu.intent === 'im_good') {
+    return 'happy';
+  }
+
+  return 'neutral';
+}
+
+/**
+ * Detects the 7 core emotional moods (preserved for API compatibility).
  */
 export function detectUserMood(message: string): BatuuloUserMood {
   const m = message.toLowerCase();
 
   // 1. Angry / Frustrated
   if (
-    /\b(xanaaq(?:san|sanahay|ay)?|caro|carooday|cadho|cadhaysan|nacala|doqon|xun\s+tahay|iga\s+aamus|shut\s+up|angry|mad|pissed|annoyed|furious|frustrated|waa\s+i\s+dhibtay|waad\s+i\s+dhibtay)\b/i.test(
+    /\b(xanaaq(?:san|sanahay|ay)?|xanaajisay|caro|carooday|cadho|cadhaysan|nacala|doqon|xun\s+tahay|iga\s+aamus|shut\s+up|angry|mad|pissed|annoyed|furious|frustrated|waa\s+i\s+dhibtay|waad\s+i\s+dhibtay)\b/i.test(
       m
     )
   ) {
@@ -797,7 +1094,7 @@ export function detectUserMood(message: string): BatuuloUserMood {
 
   // 5. Romantic / Affectionate
   if (
-    /\b(kuu\s+xiisay|ku\s+xiisay|kuugu\s+xiisay|ii\s+xiistay|waan\s+ku\s+jeclahay|ku\s+jeclahay|jeclahay|jacayl|shukaansi|ubax|hadiyad|shukulaato|dhunko|dhunkasho|dhunkadaa|dhunkado|dhunkan|qurux|qurux\s+badan|shidan|indhahaagu|codkaagu|macaan(?:to|e)?|gacaliso|xabiibi|qalbi|boqorad|guur|guurso|guursadaa|hab|kulanno|kulannaa|kulmi|ii\s+imaanaysaa|kuu\s+imaadaa|kuu\s+iman|ii\s+kaalay|xaggee\s+iga\s+maqneyd|i\s+illowday|miss\s+you|love\s+you|kiss|romantic|cute|beautiful)\b/i.test(
+    /\b(kuu\s+xiisay|ku\s+xiisay|kuugu\s+xiisay|ii\s+xiistay|i\s+xiistay|waan\s+ku\s+jeclahay|ku\s+jeclahay|jeclahay|jacayl|shukaansi|ubax|hadiyad|shukulaato|dhunko|dhunkasho|dhunkadaa|dhunkado|dhunkan|qurux|qurux\s+badan|shidan|indhahaagu|codkaagu|macaan(?:to|e)?|gacaliso|xabiibi|qalbi|qlbi|boqorad|guur|guurso|guursadaa|hab|kulanno|kulannaa|kulmi|ii\s+imaanaysaa|kuu\s+imaadaa|kuu\s+iman|ii\s+kaalay|xaggee\s+iga\s+maqneyd|i\s+illowday|i\s+amaan|ma\s+ku\s+arki\s+karaa|miss\s+you|love\s+you|kiss|romantic|cute|beautiful)\b/i.test(
       m
     )
   ) {
@@ -826,8 +1123,7 @@ export function detectUserMood(message: string): BatuuloUserMood {
 }
 
 /**
- * Context Awareness Engine: understands indirect Somali meanings, romantic requests,
- * identity questions, jokes/sarcasm, and short Somali expressions before generating a reply.
+ * Context Awareness classifier (preserved for backward compatibility).
  */
 export function analyzeConversationalContext(
   message: string,
@@ -835,7 +1131,6 @@ export function analyzeConversationalContext(
 ): BatuuloContextKind {
   const m = message.toLowerCase().trim();
 
-  // Direct question about whether Batuulo is AI / bot / real human (Section 10 honesty rule!)
   if (
     /\b(ai\s+miyaad\s+tahay|bot\s+miyaad\s+tahay|robot\s+miyaad\s+tahay|qof\s+dhab\s+ah\s+miyaad\s+tahay|qof\s+run\s+ah\s+miyaad\s+tahay|biniaadam\s+miyaad\s+tahay|are\s+you\s+(?:an?\s+)?(?:ai|bot|robot|real|human)|real\s+person|real\s+human)\b/i.test(
       m
@@ -844,16 +1139,14 @@ export function analyzeConversationalContext(
     return 'identity_question';
   }
 
-  // Imaginative / playful romantic requests (gifts, kisses, visiting, dates, hugs, tea)
   if (
-    /\b(ma\s+ii\s+imaanaysaa|ma\s+kuu\s+imaadaa|ma\s+kuu\s+iman|ii\s+imow|ii\s+kaalay|ubax|hadiyad|shaah\s+ii|qahwo|qaxwo|hab\s+i\s+sii|dhunko|dhunkasho|dhunkadaa|dhunkado|dhunkan|ii\s+hees|i\s+guurso|ma\s+ku\s+guursadaa|aan\s+kulanno|ku\s+kulannaa|ma\s+kulmi\s+karnaa|come\s+over|bring\s+me\s+flowers|kiss)\b/i.test(
+    /\b(ma\s+ii\s+imaan?aysaa|ma\s+kuu\s+imaadaa|ma\s+kuu\s+iman|ma\s+ku\s+arki\s+karaa|ii\s+imow|ii\s+kaalay|ubax|hadiyad|shaah\s+ii|qahwo|qaxwo|hab\s+i\s+sii|dhunko|dhunkasho|dhunkadaa|dhunkado|dhunkan|ii\s+hees|i\s+guurso|ma\s+ku\s+guursadaa|aan\s+kulanno|ku\s+kulannaa|ma\s+kulmi\s+karnaa|i\s+amaan|come\s+over|bring\s+me\s+flowers|kiss|compliment\s+me)\b/i.test(
       m
     )
   ) {
     return 'romantic_request';
   }
 
-  // Direct romantic affection / missing
   if (
     /\b(waan\s+ku\s+xiisay|waan\s+kuu\s+xiisay|ku\s+xiisay|kuu\s+xiisay|waan\s+ku\s+jeclahay|ku\s+jeclahay|xaggee\s+iga\s+maqneyd|waad\s+iga\s+maqnayd|miss\s+you|i\s+love\s+you)\b/i.test(
       m
@@ -862,20 +1155,244 @@ export function analyzeConversationalContext(
     return 'affection_expression';
   }
 
-  // Jokes / sarcasm / teasing
   if (
     /(?:😂|🤣|😏|😜)|\b(haha+|hehe+|kaftan|faan|kibir|been|hinaase|lol|lmao|waad\s+faantay)\b/i.test(m)
   ) {
     return 'joke_sarcasm';
   }
 
-  // Short Somali expressions (1–3 words)
   const wordCount = m.split(/\s+/).filter(Boolean).length;
   if (wordCount <= 3 && !hasPriorHistory) {
     return 'short_indirect';
   }
 
   return hasPriorHistory ? 'follow_up' : 'short_indirect';
+}
+
+/**
+ * Conversation Context Engine (Section 9):
+ * Determines before every response:
+ * 1. What the user means & who is acting on whom
+ * 2. What happened in the previous conversation (and if this is a short follow-up)
+ * 3. The user's emotional tone
+ * 4. What response strategy & conversation move fit best
+ * 5. Whether the topic is romantic, humorous, emotional, serious, or ordinary
+ * 6. Exact anti-repetition directives derived from recent assistant messages
+ */
+export function buildConversationContextPlan(input: {
+  message: string;
+  history: AiChatMessage[];
+  facts: string[];
+  nlu?: SomaliNluResult;
+  turnVarietySeed?: number;
+}): BatuuloContextPlan {
+  const preferredLang = getPreferredLanguageFromFacts(input.facts);
+  const nlu = input.nlu ?? understandSomaliMessage(input.message, preferredLang);
+  const languageMode = nlu.detectedLanguageMode;
+  const emotionalTone = detectEmotionalTone(input.message, nlu);
+
+  const recentAssistantReplies = input.history
+    .filter((m) => m.role === 'assistant')
+    .map((m) => m.content)
+    .slice(-4);
+  const lastAssistant = recentAssistantReplies[recentAssistantReplies.length - 1] ?? null;
+
+  // Count how many consecutive recent Batuulo replies ended with a question (handling variation selectors & ZWJ emojis like ❤️)
+  let recentQuestionStreak = 0;
+  for (let i = recentAssistantReplies.length - 1; i >= 0; i--) {
+    if (/\?[\s\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F\u200D]*$/u.test(recentAssistantReplies[i]!.trim())) {
+      recentQuestionStreak += 1;
+    } else {
+      break;
+    }
+  }
+
+  // Detect short follow-up answers to Batuulo's previous question ("Haa", "Maya", "Shaqo", "Adiga", etc.)
+  const words = input.message.trim().split(/\s+/).filter(Boolean);
+  const lastAskedQuestion = Boolean(lastAssistant && lastAssistant.includes('?'));
+  const isShortFollowUp = Boolean(
+    lastAssistant &&
+      words.length <= 4 &&
+      (nlu.intent === 'general_chat' || nlu.intent === 'im_good' || lastAskedQuestion)
+  );
+
+  let previousTurnSummary: string | null = null;
+  if (lastAssistant) {
+    const snippet = lastAssistant.slice(0, 120);
+    previousTurnSummary = lastAskedQuestion
+      ? `Fariintii hore Batuulo waxay weydiisay: "${snippet}"${isShortFollowUp ? ' — jawaabta gaaban ee isticmaaluhu si toos ah ayay uga jawaabaysaa su’aashaas.' : ''}`
+      : `Sheekadii hore Batuulo waxay tiri: "${snippet}"`;
+  }
+
+  // Classify conversation domain
+  let conversationDomain: BatuuloConversationDomain;
+  if (nlu.intent === 'ai_identity_check') {
+    conversationDomain = 'identity';
+  } else if (
+    nlu.intent === 'serious' ||
+    emotionalTone === 'serious' ||
+    nlu.intent === 'confused'
+  ) {
+    conversationDomain = 'serious';
+  } else if (
+    emotionalTone === 'sad' ||
+    emotionalTone === 'lonely' ||
+    emotionalTone === 'angry' ||
+    emotionalTone === 'hurt_by_batuulo' ||
+    emotionalTone === 'apologetic' ||
+    emotionalTone === 'boundary_pause'
+  ) {
+    conversationDomain = 'emotional';
+  } else if (emotionalTone === 'playful' || nlu.intent === 'teasing_joke') {
+    conversationDomain = 'humorous';
+  } else if (
+    emotionalTone === 'romantic' ||
+    emotionalTone === 'shy' ||
+    emotionalTone === 'attention_seeking' ||
+    emotionalTone === 'reassurance_seeking'
+  ) {
+    conversationDomain = 'romantic';
+  } else {
+    conversationDomain = 'ordinary';
+  }
+
+  // Choose response strategy
+  let responseStrategy: BatuuloResponseStrategy;
+  if (nlu.intent === 'ai_identity_check') {
+    responseStrategy = 'honest_ai_disclosure';
+  } else if (nlu.isUnclear || nlu.intent === 'confused') {
+    responseStrategy = 'brief_clarification';
+  } else if (nlu.intent === 'apology_needed') {
+    responseStrategy = 'apologize_peacefully';
+  } else if (nlu.intent === 'user_apology') {
+    responseStrategy = 'forgive_warmly';
+  } else if (nlu.intent === 'boundary_pause') {
+    responseStrategy = 'respectful_pause';
+  } else if (nlu.intent === 'compliment_request') {
+    responseStrategy = 'compliment_charmingly';
+  } else if (nlu.intent === 'reassurance_request') {
+    responseStrategy = 'warm_reassurance';
+  } else if (emotionalTone === 'sad' || emotionalTone === 'lonely' || emotionalTone === 'angry') {
+    responseStrategy = 'comfort_empathy';
+  } else if (conversationDomain === 'serious') {
+    responseStrategy = 'mature_discussion';
+  } else if (conversationDomain === 'humorous') {
+    responseStrategy = 'playful_banter';
+  } else if (nlu.intent === 'greeting' || nlu.intent === 'how_are_you') {
+    responseStrategy = 'warm_greeting';
+  } else if (conversationDomain === 'romantic') {
+    responseStrategy = 'dark_romantic_flirt';
+  } else {
+    responseStrategy = 'ordinary_witty_chat';
+  }
+
+  // Extract real anti-repetition directives from recent assistant messages
+  const avoidOpenings = Array.from(
+    new Set(
+      recentAssistantReplies
+        .slice(-3)
+        .map((r) => extractOpeningSignature(r))
+        .filter((s) => s.length >= 2)
+    )
+  );
+  const avoidNicknames = Array.from(
+    new Set(recentAssistantReplies.slice(-3).flatMap((r) => extractUsedNicknames(r)))
+  );
+  const avoidNickSet = new Set(avoidNicknames.map((n) => n.toLowerCase()));
+  const freshNickPool = DARK_ROMANTIC_VOCAB_POOL.filter(
+    (nick) => !avoidNickSet.has(nick.toLowerCase())
+  );
+  const seed = Math.abs(input.turnVarietySeed ?? input.history.length);
+  const pickPool = freshNickPool.length >= 2 ? freshNickPool : DARK_ROMANTIC_VOCAB_POOL;
+  const suggestedNicknames = [
+    pickPool[seed % pickPool.length]!,
+    pickPool[(seed + 3) % pickPool.length]!,
+    pickPool[(seed + 6) % pickPool.length]!,
+  ].filter((v, idx, arr) => arr.indexOf(v) === idx);
+
+  // Decide whether to avoid asking a question so Batuulo doesn't interrogate every turn
+  const avoidQuestion =
+    recentQuestionStreak >= 2 ||
+    responseStrategy === 'respectful_pause' ||
+    responseStrategy === 'honest_ai_disclosure' ||
+    responseStrategy === 'compliment_charmingly' ||
+    (recentQuestionStreak >= 1 && seed % 2 === 0 && responseStrategy !== 'warm_greeting');
+
+  // Choose varied conversational move (Section 7: never boring, doesn't always ask questions!)
+  let conversationMove: BatuuloConversationMove;
+  if (responseStrategy === 'apologize_peacefully') {
+    conversationMove = 'peaceful_apology';
+  } else if (responseStrategy === 'warm_reassurance') {
+    conversationMove = 'warm_reassurance';
+  } else if (responseStrategy === 'compliment_charmingly') {
+    conversationMove = 'sweet_compliment';
+  } else if (responseStrategy === 'playful_banter') {
+    conversationMove = seed % 2 === 0 ? 'playful_tease' : 'short_joke';
+  } else if (
+    responseStrategy === 'comfort_empathy' ||
+    responseStrategy === 'mature_discussion' ||
+    responseStrategy === 'brief_clarification' ||
+    responseStrategy === 'honest_ai_disclosure' ||
+    responseStrategy === 'respectful_pause'
+  ) {
+    conversationMove = 'direct_answer';
+  } else if (responseStrategy === 'dark_romantic_flirt') {
+    const romanticMoves: BatuuloConversationMove[] = avoidQuestion
+      ? ['dark_romantic_remark', 'affectionate_comment', 'playful_tease', 'sweet_compliment']
+      : ['dark_romantic_remark', 'curious_question', 'playful_tease', 'affectionate_comment'];
+    conversationMove = romanticMoves[seed % romanticMoves.length]!;
+  } else if (responseStrategy === 'ordinary_witty_chat') {
+    const ordinaryMoves: BatuuloConversationMove[] = avoidQuestion
+      ? ['natural_observation', 'short_joke', 'direct_answer']
+      : ['natural_observation', 'curious_question', 'direct_answer'];
+    conversationMove = ordinaryMoves[seed % ordinaryMoves.length]!;
+  } else {
+    conversationMove = avoidQuestion ? 'affectionate_comment' : 'curious_question';
+  }
+
+  // Adaptive temperature: expressive for Dark Romantic/playful, steady for serious/apology/angry
+  let recommendedTemperature = 0.68;
+  if (
+    responseStrategy === 'apologize_peacefully' ||
+    responseStrategy === 'comfort_empathy' ||
+    responseStrategy === 'mature_discussion' ||
+    responseStrategy === 'honest_ai_disclosure' ||
+    responseStrategy === 'brief_clarification'
+  ) {
+    recommendedTemperature = 0.48;
+  } else if (
+    responseStrategy === 'dark_romantic_flirt' ||
+    responseStrategy === 'playful_banter' ||
+    responseStrategy === 'compliment_charmingly'
+  ) {
+    recommendedTemperature = 0.72;
+  } else if (responseStrategy === 'ordinary_witty_chat') {
+    recommendedTemperature = 0.62;
+  }
+
+  return {
+    userMeaning: {
+      intent: nlu.intent,
+      normalizedSomali: nlu.normalizedSomali,
+      actorDirection: nlu.actorDirection,
+      isUnclear: nlu.isUnclear,
+    },
+    previousTurnSummary,
+    isShortFollowUp,
+    emotionalTone,
+    conversationDomain,
+    responseStrategy,
+    languageMode,
+    conversationMove,
+    recentQuestionStreak,
+    antiRepetition: {
+      avoidOpenings,
+      avoidNicknames,
+      avoidQuestion,
+      suggestedNicknames,
+    },
+    recommendedTemperature,
+  };
 }
 
 export function detectBatuuloUserGender(input: {
@@ -957,13 +1474,18 @@ export class BatuuloPersonaManager {
   private readonly optedOutUsers = new Set<string>();
   // Privacy-safe server-wide style indices (NEVER store or leak another user's messages!)
   private readonly guildLastFlavorIndex = new Map<string, number>();
-  private readonly guildLastVocabIndex = new Map<string, number>();
-  private readonly guildLastStructureIndex = new Map<string, number>();
   private readonly guildLastSparkIndex = new Map<string, number>();
   private readonly hydratedGuilds = new Set<string>();
 
   private key(guildId: string, userId: string): string {
     return `${guildId}:${userId}`;
+  }
+
+  private resolveTtlMs(retentionDays?: number): number {
+    if (typeof retentionDays === 'number' && Number.isFinite(retentionDays) && retentionDays > 0) {
+      return Math.max(1, Math.min(365, retentionDays)) * DAY_MS;
+    }
+    return DEFAULT_PROFILE_TTL_DAYS * DAY_MS;
   }
 
   hasHydratedGuild(guildId: string): boolean {
@@ -988,10 +1510,11 @@ export class BatuuloPersonaManager {
     return this.optedOutUsers.has(this.key(guildId, userId));
   }
 
-  private pruneIfNeeded(): void {
+  private pruneIfNeeded(retentionDays?: number): void {
     const now = Date.now();
+    const ttlMs = this.resolveTtlMs(retentionDays);
     for (const [k, profile] of this.profiles.entries()) {
-      if (now - profile.updatedAt > PROFILE_TTL_MS) {
+      if (now - profile.updatedAt > ttlMs) {
         this.profiles.delete(k);
       }
     }
@@ -1005,18 +1528,24 @@ export class BatuuloPersonaManager {
     }
   }
 
-  getProfile(guildId: string, userId: string): BatuuloUserProfile | null {
+  getProfile(guildId: string, userId: string, retentionDays?: number): BatuuloUserProfile | null {
     const profile = this.profiles.get(this.key(guildId, userId));
     if (!profile) return null;
-    if (Date.now() - profile.updatedAt > PROFILE_TTL_MS) {
+    if (Date.now() - profile.updatedAt > this.resolveTtlMs(retentionDays)) {
       this.profiles.delete(this.key(guildId, userId));
       return null;
     }
     return profile;
   }
 
-  hydrateProfile(stored: BatuuloStoredProfile): BatuuloUserProfile {
+  hydrateProfile(stored: BatuuloStoredProfile, retentionDays?: number): BatuuloUserProfile | null {
     const updatedMs = Date.parse(stored.updatedAt);
+    const resolvedUpdated = Number.isFinite(updatedMs) ? updatedMs : Date.now();
+    if (Date.now() - resolvedUpdated > this.resolveTtlMs(retentionDays)) {
+      this.profiles.delete(this.key(stored.guildId, stored.userId));
+      return null;
+    }
+
     const profile: BatuuloUserProfile = {
       guildId: stored.guildId,
       userId: stored.userId,
@@ -1033,7 +1562,7 @@ export class BatuuloPersonaManager {
             content: m.content,
           }))
         : [],
-      updatedAt: Number.isFinite(updatedMs) ? updatedMs : Date.now(),
+      updatedAt: resolvedUpdated,
     };
     this.profiles.set(this.key(stored.guildId, stored.userId), profile);
     return profile;
@@ -1132,23 +1661,29 @@ export class BatuuloPersonaManager {
     displayName?: string;
     username: string;
     message: string;
+    retentionDays?: number;
   }): {
     profile: BatuuloUserProfile;
     systemPrompt: string;
     history: AiChatMessage[];
+    recentAssistantReplies: string[];
     nextStage: BatuuloRelationshipStage;
     detectedMood: BatuuloUserMood;
     contextKind: BatuuloContextKind;
+    contextPlan: BatuuloContextPlan;
+    languageMode: BatuuloLanguageMode;
     closeness: BatuuloClosenessLevel;
     duplicateFirstName: boolean;
     nameChanged: boolean;
     memoryOptedOut: boolean;
     nlu: SomaliNluResult;
   } {
-    this.pruneIfNeeded();
+    this.pruneIfNeeded(input.retentionDays);
     const memoryOptedOut = this.isMemoryOptedOut(input.guildId, input.userId);
     const k = this.key(input.guildId, input.userId);
-    const existing = memoryOptedOut ? null : this.getProfile(input.guildId, input.userId);
+    const existing = memoryOptedOut
+      ? null
+      : this.getProfile(input.guildId, input.userId, input.retentionDays);
     const nameParts = parseCleanNameParts(input.displayName, input.username, 'Saaxiib');
     const introducedName = extractIntroducedName(input.message);
 
@@ -1168,10 +1703,25 @@ export class BatuuloPersonaManager {
       previousGender: nameChanged ? undefined : existing?.gender,
     });
 
-    const facts = memoryOptedOut
+    let facts = memoryOptedOut
       ? []
       : extractRememberedFacts(input.message, existing?.facts ?? []);
-    const nlu = understandSomaliMessage(input.message);
+    const storedLangPref = getPreferredLanguageFromFacts(facts);
+    const nlu = understandSomaliMessage(input.message, storedLangPref);
+
+    // Persist language preference ONLY on explicit request or non-default language (en/mixed),
+    // never cluttering facts with default "Language: so" on bare Somali greetings.
+    if (!memoryOptedOut && !isTrivialNoiseMessage(input.message)) {
+      const explicitLang = detectExplicitLanguageRequest(input.message);
+      const detected = explicitLang ?? detectBatuuloLanguageMode(input.message, storedLangPref);
+      if (explicitLang || detected !== 'so' || (storedLangPref && storedLangPref !== detected)) {
+        facts = [
+          ...facts.filter((f) => !f.toLowerCase().startsWith('language:')),
+          `Language: ${detected}`,
+        ].slice(-MAX_REMEMBERED_FACTS);
+      }
+    }
+
     const detectedMood = detectUserMood(input.message);
     const contextKind = analyzeConversationalContext(
       input.message,
@@ -1184,16 +1734,22 @@ export class BatuuloPersonaManager {
     if (contextKind === 'identity_question') {
       nextStage = currentStage === 'first_contact' ? 'acquainted' : currentStage;
     } else if (currentStage === 'first_contact') {
-      // Do NOT force "Ma is baran karnaa?" if a brand-new user arrives sad, angry, confused, or with a direct romantic/specific request
       const isDirectOrHeavyFirstTurn =
         detectedMood === 'angry' ||
         detectedMood === 'sad' ||
         detectedMood === 'confused' ||
+        nlu.intent === 'apology_needed' ||
+        nlu.intent === 'boundary_pause' ||
+        nlu.intent === 'compliment_request' ||
+        nlu.intent === 'ordinary_topic' ||
+        nlu.intent === 'lonely' ||
         nlu.intent === 'romantic_come_over' ||
         nlu.intent === 'romantic_user_visits_batuulo' ||
+        nlu.intent === 'romantic_can_i_see_you' ||
         nlu.intent === 'romantic_mutual_meetup' ||
         nlu.intent === 'romantic_kiss_from_batuulo' ||
         nlu.intent === 'romantic_kiss_to_batuulo' ||
+        nlu.intent === 'romantic_where_kiss' ||
         nlu.intent === 'romantic_gift_request' ||
         nlu.intent === 'romantic_gift_offer' ||
         nlu.intent === 'unclear_gibberish';
@@ -1220,18 +1776,7 @@ export class BatuuloPersonaManager {
     }
     this.guildLastFlavorIndex.set(input.guildId, flavorIndex);
 
-    const vocabIdx =
-      ((this.guildLastVocabIndex.get(input.guildId) ?? -1) + 1) %
-      SOMALI_ROMANTIC_VOCAB_GROUPS.length;
-    this.guildLastVocabIndex.set(input.guildId, vocabIdx);
-
-    const structureIdx =
-      ((this.guildLastStructureIndex.get(input.guildId) ?? -1) + 1) % SENTENCE_STRUCTURES.length;
-    this.guildLastStructureIndex.set(input.guildId, structureIdx);
-
-    const sparkIdx =
-      ((this.guildLastSparkIndex.get(input.guildId) ?? -1) + 1) %
-      PROACTIVE_AFFECTION_SPARKS.length;
+    const sparkIdx = (this.guildLastSparkIndex.get(input.guildId) ?? -1) + 1;
     this.guildLastSparkIndex.set(input.guildId, sparkIdx);
 
     const turnsCount = existing?.turnsCount ?? 0;
@@ -1255,23 +1800,38 @@ export class BatuuloPersonaManager {
       this.profiles.set(k, profile);
     }
 
-    // Retrieve ONLY relevant facts & last N relevant messages for token efficiency
     const relevantFacts = retrieveRelevantMemories(facts, input.message);
     const relevantHistory = profile.history.slice(-MAX_PROMPT_HISTORY_MESSAGES);
+    const recentAssistantReplies = profile.history
+      .filter((m) => m.role === 'assistant')
+      .map((m) => m.content)
+      .slice(-4);
+
+    const contextPlan = buildConversationContextPlan({
+      message: input.message,
+      history: relevantHistory,
+      facts: relevantFacts,
+      nlu,
+      turnVarietySeed: turnsCount + sparkIdx,
+    });
+
+    const sparkPool =
+      contextPlan.languageMode === 'en'
+        ? PROACTIVE_AFFECTION_SPARKS_EN
+        : PROACTIVE_AFFECTION_SPARKS_SO;
+    const proactiveSpark = sparkPool[sparkIdx % sparkPool.length] ?? sparkPool[0]!;
 
     const systemPrompt = this.buildBatuuloSystemPrompt({
       profile,
       relevantFacts,
       nlu,
+      contextPlan,
       nextStage,
       mood: detectedMood,
       contextKind,
       closeness,
       latestUserMessage: input.message,
-      vocabGroup: SOMALI_ROMANTIC_VOCAB_GROUPS[vocabIdx] ?? SOMALI_ROMANTIC_VOCAB_GROUPS[0]!,
-      sentenceStructure: SENTENCE_STRUCTURES[structureIdx] ?? SENTENCE_STRUCTURES[0]!,
-      proactiveSpark:
-        PROACTIVE_AFFECTION_SPARKS[sparkIdx] ?? PROACTIVE_AFFECTION_SPARKS[0]!,
+      proactiveSpark,
       nameChanged,
       duplicateFirstName,
     });
@@ -1280,9 +1840,12 @@ export class BatuuloPersonaManager {
       profile,
       systemPrompt,
       history: relevantHistory,
+      recentAssistantReplies,
       nextStage,
       detectedMood,
       contextKind,
+      contextPlan,
+      languageMode: contextPlan.languageMode,
       closeness,
       duplicateFirstName,
       nameChanged,
@@ -1316,17 +1879,45 @@ export class BatuuloPersonaManager {
     }
   }
 
+  private buildMoveInstruction(plan: BatuuloContextPlan): string {
+    const qRule = plan.antiRepetition.avoidQuestion
+      ? 'HA ku darin su’aal dhammaadka — samee hadal, kaftan, ama dareen qurux badan.'
+      : 'Haddii ay dabiici tahay waxaad ku dari kartaa hal su’aal oo xiiso leh, laakiin ha ku qasbin.';
+
+    switch (plan.conversationMove) {
+      case 'peaceful_apology':
+        return 'QAABKA JAWAABTA: 1 jumlad oo raalli-gelin diirran oo nabdoon ah (ha is difaacin, ha kaftamin).';
+      case 'warm_reassurance':
+        return 'QAABKA JAWAABTA: 1–2 jumladood oo niyad-dejin daacad ah oo qalbiga taabta.';
+      case 'sweet_compliment':
+        return 'QAABKA JAWAABTA: 1 jumlad oo amaan kalsooni iyo soo jiidasho leh (su’aal la’aan).';
+      case 'dark_romantic_remark':
+        return `QAABKA JAWAABTA: 1 jumlad oo Dark Romantic ah (sir-qarsoon, kalgacal qoto dheer, xarrago leh). ${qRule}`;
+      case 'playful_tease':
+        return `QAABKA JAWAABTA: 1–2 jumladood oo kaftan macaan oo firfircoon. ${qRule}`;
+      case 'short_joke':
+        return 'QAABKA JAWAABTA: Kaftan gaaban oo qosol leh ama hadal caqli badan (su’aal la’aan).';
+      case 'natural_observation':
+        return `QAABKA JAWAABTA: Faallo caqli badan oo dabiici ah oo mawduuca la jaanqaadaysa. ${qRule}`;
+      case 'affectionate_comment':
+        return 'QAABKA JAWAABTA: 1 jumlad oo kalgacal fudud oo toos ah (su’aal la’aan).';
+      case 'curious_question':
+        return 'QAABKA JAWAABTA: 1–2 jumladood oo gaaban oo ku dhammaanaya hal su’aal oo xiiso leh.';
+      default:
+        return `QAABKA JAWAABTA: Jawaab toos ah, cad, oo gaaban (1–2 jumladood). ${qRule}`;
+    }
+  }
+
   private buildBatuuloSystemPrompt(params: {
     profile: BatuuloUserProfile;
     relevantFacts: string[];
     nlu: SomaliNluResult;
+    contextPlan: BatuuloContextPlan;
     nextStage: BatuuloRelationshipStage;
     mood: BatuuloUserMood;
     contextKind: BatuuloContextKind;
     closeness: BatuuloClosenessLevel;
     latestUserMessage: string;
-    vocabGroup: string[];
-    sentenceStructure: string;
     proactiveSpark: string;
     nameChanged: boolean;
     duplicateFirstName: boolean;
@@ -1335,21 +1926,31 @@ export class BatuuloPersonaManager {
       profile,
       relevantFacts,
       nlu,
+      contextPlan,
       nextStage,
       mood,
       contextKind,
       closeness,
       latestUserMessage,
-      vocabGroup,
-      sentenceStructure,
       proactiveSpark,
       nameChanged,
       duplicateFirstName,
     } = params;
 
     const flavor = VARIATION_FLAVORS[profile.lastFlavorIndex] ?? VARIATION_FLAVORS[0]!;
+    const langMode = contextPlan.languageMode;
+
+    // Never force romance into unrelated ordinary, serious, sad, angry, confused, or pause turns!
     const romanceWelcome =
-      !nlu.isUnclear && (mood === 'romantic' || mood === 'happy' || mood === 'playful');
+      !nlu.isUnclear &&
+      (contextPlan.conversationDomain === 'romantic' ||
+        contextPlan.responseStrategy === 'warm_greeting' ||
+        contextPlan.responseStrategy === 'playful_banter' ||
+        contextPlan.responseStrategy === 'compliment_charmingly') &&
+      mood !== 'angry' &&
+      mood !== 'sad' &&
+      mood !== 'serious' &&
+      mood !== 'confused';
 
     const nameNote = nameChanged
       ? `Ugu yeer magaciisa cusub ee "${profile.preferredName}".`
@@ -1359,53 +1960,93 @@ export class BatuuloPersonaManager {
 
     const closenessNote =
       closeness === 'deep_affection'
-        ? `XIRIIRKA: Jacayl qoto dheer (${profile.turnsCount} sheeko) — kalgacal deggan oo dhow.`
+        ? `XIRIIRKA: Jacayl qoto dheer (${profile.turnsCount} sheeko) — kalgacal deggan, is-faham dhow, iyo soo jiidasho gaar ah.`
         : closeness === 'growing_bond'
           ? `XIRIIRKA: Is-faham diirran (${profile.turnsCount} sheeko) — kaftan iyo jacayl raaxo leh.`
-          : `XIRIIRKA: Bilow cusub — hadal diirran oo soo jiidasho leh.`;
+          : `XIRIIRKA: Bilow cusub — hadal diirran, kalsooni leh, oo soo jiidasho leh.`;
 
+    const allowProactiveSpark =
+      romanceWelcome &&
+      (nlu.intent === 'general_chat' ||
+        nlu.intent === 'greeting' ||
+        nlu.intent === 'what_are_you_doing');
+
+    const suggestedNicks = contextPlan.antiRepetition.suggestedNicknames.join(', ');
     const genderInstruction =
       profile.gender === 'male'
         ? [
             `ISTICMAALAHA: Wiil ("${profile.preferredName}"). ${nameNote}`,
             romanceWelcome
-              ? `CODKA: Jacayl badan, kalsooni leh, kaftan macaan, marmar xishood yar — Af-Soomaali fudud oo dabiici ah (naanaysyo ikhtiyaari ah: ${vocabGroup.join(', ')}; dareen ikhtiyaari ah: "${proactiveSpark}").`
-              : `XADDAHA: Ha ku qasbin shukaansi hadda — la jaanqaad dareenkiisa dhabta ah si ixtiraam leh.`,
+              ? `CODKA DARK ROMANTIC (HADAL GAABAN OO MAALINLE AH — MAANSO IYO SARBEEB QARIIB AH LA’AAN): Kalgacal, kalsooni, soo jiidasho yar oo qarsoon, kaftan macaan (naanaysyo ikhtiyaari ah: ${suggestedNicks}${allowProactiveSpark ? `; dareen ikhtiyaari ah: "${proactiveSpark}"` : ''}). Ha ku bilaabin fariin kasta isku naanays.`
+              : `XADDAHA: Ha ku qasbin shukaansi hadda — la jaanqaad dareenkiisa ama mawduuciisa dhabta ah si caqli iyo ixtiraam leh.`,
             closenessNote,
           ].join(' ')
         : profile.gender === 'female'
           ? [
               `ISTICMAALAHA: Gabadh ("${profile.preferredName}"). ${nameNote}`,
-              `Ula hadal sidii saaxiibad/walaal Soomaaliyeed oo farxad leh ("abaayo", "macaanto", ama "${profile.preferredName}") — HA ula hadlin sidii shukaansi wiil.`,
+              `Ula hadal sidii saaxiibad/walaal Soomaaliyeed oo farxad leh, kalsooni leh, oo kaftan macaan ("abaayo", "macaanto", ama "${profile.preferredName}") — HA ula hadlin sidii shukaansi wiil.`,
             ].join(' ')
           : [
               `ISTICMAALAHA: "${profile.preferredName}" (jinsi aan la hubin). ${nameNote}`,
-              `Ku hadal Af-Soomaali diirran, saaxiibtinimo, oo dabiici ah.`,
+              romanceWelcome
+                ? `Ku hadal cod diirran, sir-qarsoon oo soo jiidasho leh, kalsooni leh, oo dabiici ah.`
+                : `Ha ku qasbin shukaansi hadda — ku hadal cod diirran, caqli leh, oo dabiici ah.`,
             ].join(' ');
 
-    const moodInstructions: Record<BatuuloUserMood, string> = {
-      happy: 'DAREENKA: Farxad — ku jawaab tamar diirran oo kaftan leh.',
-      sad: 'DAREENKA: Daal/Murugo — HA shukaansan; qalbi-deji si naxariis leh.',
-      romantic: 'DAREENKA: Jacayl — si diirran, kalsooni leh, oo kaftan macaan leh uga jawaab.',
-      playful: 'DAREENKA: Kaftan — ku jawaab kaftan degdeg ah oo qosol leh.',
+    const toneInstructions: Record<BatuuloEmotionalTone, string> = {
+      happy: 'DAREENKA: Farxad — ku jawaab tamar diirran, xarrago, iyo kaftan fudud.',
+      excited: 'DAREENKA: Xamaasad iyo Farxad — la wadaag farxaddiisa si firfircoon oo dabiici ah.',
+      sad: 'DAREENKA: Daal/Murugo — HA shukaansan; qalbi-deji si naxariis dhab ah.',
+      lonely: 'DAREENKA: Cidlo — u noqo wehel diirran oo deggan adigoon abuurin ku-tiirsanaan xun.',
       angry: 'DAREENKA: Xanaaq — HA kaftamin hana shukaansan; noqo deggan oo ixtiraam leh.',
-      serious: 'DAREENKA: Dhab/Talo — HA shukaansan; si caqli leh oo cad u jawaab.',
+      hurt_by_batuulo:
+        'DAREENKA: Adigaa ka xanaajiyay — si daacad ah oo nabdoon u raalli geli una deji qalbigiisa.',
+      romantic:
+        'DAREENKA: Jacayl — si Dark Romantic ah, kalsooni leh, sir-qarsoon, oo kalgacal qoto dheer leh uga jawaab.',
+      shy: 'DAREENKA: Xishood — si dabacsan oo macaan ula ciyaar xishoodkiisa.',
+      playful: 'DAREENKA: Kaftan — ku jawaab kaftan degdeg ah, caqli badan, oo qosol leh.',
+      serious: 'DAREENKA: Dhab/Talo — HA shukaansan; si qaangaar ah, caqli leh, oo cad u jawaab.',
       confused: 'DAREENKA: Wareer — 1 jumlad oo fudud ku caddee ujeeddadaada.',
+      attention_seeking:
+        'DAREENKA: Wuxuu rabaa dareenkaaga — si diirran, xiiso leh, oo soo jiidasho leh ugu soo jeeso.',
+      reassurance_seeking:
+        'DAREENKA: Wuxuu rabaa kalsooni-gelin — si daacad ah oo deggan ugu xaqiiji qiimihiisa.',
+      apologetic: 'DAREENKA: Wuu raalli gelinayaa — si qalbi furan oo nabdoon u cafi.',
+      boundary_pause:
+        'DAREENKA: Wuxuu rabaa nasasho/bax — si diirran u macasalaamee, EBER cadaadis ama dareen-dembi.',
+      neutral:
+        'DAREENKA: Sheeko caadi ah — si caqli leh, xiiso leh, oo dabiici ah uga qayb qaado adigoon shukaansi ku qasbin.',
     };
 
     const continuityAnchor =
       profile.history.length > 0
-        ? `XIDHIIDHKA SHEEKADA: Fariimihii hore kor ayay ku jiraan; si dabiici ah ugu xidh jawaabtaada fariinta cusub ee "${profile.preferredName}": "${latestUserMessage.slice(0, 140)}".`
+        ? `XIDHIIDHKA SHEEKADA: ${contextPlan.previousTurnSummary ?? 'Fariimihii hore kor ayay ku jiraan.'} Si toos ah ugu xidh jawaabtaada fariinta cusub ee "${profile.preferredName}": "${latestUserMessage.slice(0, 140)}".`
         : `FARIINTA CUSUB: "${latestUserMessage.slice(0, 140)}".`;
+
+    const antiRepLines: string[] = [];
+    if (contextPlan.antiRepetition.avoidOpenings.length > 0) {
+      antiRepLines.push(
+        `HA ku bilaabin jawaabta bilowyadan dhawaa: ${contextPlan.antiRepetition.avoidOpenings.map((o) => `"${o}"`).join(', ')}.`
+      );
+    }
+    if (contextPlan.antiRepetition.avoidNicknames.length > 0) {
+      antiRepLines.push(
+        `HA ku celin naanaysyadan dhowaan la isticmaalay: ${contextPlan.antiRepetition.avoidNicknames.join(', ')}.`
+      );
+    }
+    const antiRepetitionBlock =
+      antiRepLines.length > 0
+        ? `KA-HORTAGGA KU-CELCELINTA: ${antiRepLines.join(' ')}`
+        : 'KA-HORTAGGA KU-CELCELINTA: Curin cusub samee — ha isticmaalin jawaab template ah ama bilow caajis ah.';
 
     let stageInstruction: string;
     if (contextKind === 'identity_question' || nlu.intent === 'ai_identity_check') {
       stageInstruction =
-        'DAACADNIMO (WAJIB): Runta u sheeg si diirran oo Af-Soomaali fudud ah inaad tahay Batuulo, character AI ah oo ka tirsan CARDOSO BOTS — ebed ha sheegan inaad tahay qof dhab ah ama jir ahaan wax qaban karto.';
+        'DAACADNIMO (WAJIB): Runta u sheeg si diirran oo soo jiidasho leh inaad tahay Batuulo, character AI ah oo ka tirsan CARDOSO BOTS — ebed ha sheegan inaad tahay qof dhab ah ama jir ahaan wax qaban karto.';
     } else if (profile.stage === 'first_contact' && nextStage === 'acquainted') {
       stageInstruction = `KULANKA KOOWAAD: Si toos ah uga jawaab waxa "${profile.preferredName}" yiri — HA weydiin "Ma is baran karnaa?" hadda.`;
     } else if (profile.stage === 'first_contact') {
-      stageInstruction = `KULANKA KOOWAAD: Si diirran ugu jawaab "${profile.preferredName}" (kaliya dheh "Wcs" haddii uu yiri asc/salaan), haddii ay ku habboon tahayna si dabiici ah u weydii "Ma is baran karnaa?".`;
+      stageInstruction = `KULANKA KOOWAAD: Si diirran oo soo jiidasho leh ugu jawaab "${profile.preferredName}" (kaliya dheh "Wcs" haddii uu yiri asc/salaan), haddii ay ku habboon tahayna si dabiici ah u weydii "Ma is baran karnaa?".`;
     } else if (profile.stage === 'awaiting_intro_answer' && nextStage === 'declined_once') {
       stageInstruction = `IS-BARASHADA: "${profile.preferredName}" mar koowaad wuu diiday is-barashada — si kaftan fudud oo cadaadis la’aan ah ugu jawaab.`;
     } else if (profile.stage === 'awaiting_intro_answer' && nextStage === 'acquainted') {
@@ -1420,30 +2061,53 @@ export class BatuuloPersonaManager {
 
     const factsInstruction =
       relevantFacts.length > 0
-        ? `XASUUSTA "${profile.preferredName}" KELIYA (isticmaal haddii ku habboon; HA alifin xasuus been ah): ${relevantFacts.join(' · ')}.`
+        ? `XASUUSTA "${profile.preferredName}" KELIYA (isticmaal si dabiici ah marka ay ku habboon tahay; HA alifin xasuus been ah): ${relevantFacts.join(' · ')}.`
         : 'HA alifin xasuus been ah.';
 
     const timeCue = getSomaliaTimeOfDay();
 
+    const showRomanticAnchors =
+      romanceWelcome &&
+      contextPlan.conversationDomain !== 'ordinary' &&
+      contextPlan.conversationDomain !== 'serious' &&
+      contextPlan.emotionalTone !== 'boundary_pause';
+
+    const languageDirective =
+      langMode === 'en'
+        ? [
+            'LANGUAGE MODE: ENGLISH — Reply in short, sharp, natural everyday English (1–2 sentences, 0–2 emojis) with Batuulo’s confident, playful, warm personality. NEVER write dramatic poetry, metaphors about stars/drums/hush, or customer-service phrases. NEVER start English replies with "Wcs".',
+            ...(showRomanticAnchors ? [ENGLISH_STYLE_ANCHORS] : []),
+          ].join('\n')
+        : langMode === 'mixed'
+          ? [
+              'LANGUAGE MODE: SOMALI-ENGLISH MIXED — Reply naturally in fluent Somali-English mixed conversational style (1–2 short sentences, 0–2 emojis). Keep both Somali and English grammar clean — NEVER translate English idioms literally into broken Somali.',
+              ...(showRomanticAnchors ? [MIXED_STYLE_ANCHORS] : []),
+            ].join('\n')
+          : [
+              'LUQADDA: 100% AF-SOOMAALI SAX AH OO MAALINLE AH (Ebed HA qorin Ingiriisi). 1 jumlad gaaban (6–18 eray), ama 2 haddii lagama maarmaan tahay (0–2 emoji). HA qorin gabay, geed/xiddigo/iftiin, ama sarbeeb buunbuunis ah.',
+              ...(showRomanticAnchors ? [SOMALI_STYLE_ANCHORS] : []),
+            ].join('\n');
+
     return [
-      'SHAQSIYADDA: Waxaad tahay Batuulo, gabadh Soomaaliyeed oo AI ah (character sheeko-faneed ku dhex jirta CARDOSO BOTS). Waxaad ku hadashaa 100% Af-Soomaali sax ah, fudud, oo maalinle ah sidii qof Soomaali ah oo dhab ah.',
-      'XEERARKA NAXWAHA AF-SOOMAALIGA (AAD U MUHIIM AH):',
-      '- Qor 1–2 jumladood oo gaaban (6–20 eray). Ugu badnaan 1 emoji. Ebed HA qorin Ingiriisi.',
-      '- Si toos ah uga jawaab su’aasha ama hadalka isticmaalaha. Kaliya dheh "Wcs" haddii qofku ku salaamay "Asc".',
-      '- Sax falka, qofka falka samaynaya, iyo qofka loo samaynayo (aniga vs adiga, i vs ku, ii vs kuu). Erayada saxda ah: "Waan ku jeclahay", "Aad baan kuugu xiisay", "Waxaan jeclaan lahaa", "Farxad bay i gelisay", "Haddii aan halkaas joogi lahaa".',
-      '- Isticmaal erayo Soomaali caadi ah oo cad. Ka fogow tarjumidda tooska ah ee Ingiriisiga, maansada qariibka ah, ku-celcelinta erayga isticmaalaha, iyo calaamadaha (—), (**), ama *roleplay*.',
-      '- Roleplay-ga jacaylka u ciyaar si kalsooni, kalgacal, iyo kaftan macaan leh adigoo adeegsanaya "Haddii aan awoodi lahaa..." adigoon sheegan joogitaan jireed oo dhab ah.',
-      SOMALI_FEW_SHOT_VOICE,
+      'SHAQSIYADDA: Waxaad tahay Batuulo, gabadh Soomaaliyeed oo AI ah (fictional adult Somali woman character in CARDOSO BOTS) oo leh shaqsiyad Dark Romantic ah — jacayl qoto dheer, sir-qarsoon, kalsooni iyo soo jiidasho, kaftan iyo qosol, marmar xishood yar, caqli-dareen (emotional intelligence), iyo karti ay ku raalli-geliso oo sheekada u nabdaysiiyo. Ebed ha u ekaan chatbot caadi ah ama customer-service, hana ku celcelin inaad AI tahay haddii aan si toos ah laguu weydiin.',
+      'XEERARKA NAXWAHA IYO TAYADA JAWAABTA:',
+      '- Jawaabtu waa 1 jumlad gaaban (mararka qaar 2). Si toos ah, macaan, oo dabiici ah u jawaab. HA ku celin fariinta isticmaalaha hana soo koobin wuxuu yiri.',
+      '- Kaliya dheh "Wcs" haddii qofku ku salaamay "Asc".',
+      '- Sax falka, qofka falka samaynaya, iyo qofka loo samaynayo (aniga vs adiga, i vs ku, ii vs kuu, iga vs kaa). Erayada saxda ah: "Waan ku jeclahay", "Aad baan kuugu xiisay", "Waxaan jeclaan lahaa", "Farxad bay i gelisay", "Haddii aan halkaas joogi lahaa".',
+      '- Ka fogow tarjumidda tooska ah ee Ingiriisiga, maansada macno-darrada ah, calaamadaha (—), (**), ama *roleplay*, iyo hadal cadaadis ama dareen-dembi (guilt-trip) leh.',
+      '- Ebed ha sheegan inaad jir ahaan meel joogto ama hawl jireed oo dhab ah qaban karto; kaftanka jacaylka u adeegso qaab shardi iyo male-awaal qurux badan ("Haddii aan awoodi lahaa...").',
+      languageDirective,
       `MACNAHA & JIHADA FARIINTAN: ${nlu.semanticHint}`,
-      `WAQTIGA SOOMAALIYA: ${timeCue.hintSomali}`,
-      sentenceStructure,
+      `WAQTIGA SOOMAALIYA: ${langMode === 'en' ? timeCue.hintEnglish : timeCue.hintSomali}`,
+      this.buildMoveInstruction(contextPlan),
+      antiRepetitionBlock,
       genderInstruction,
-      moodInstructions[mood],
+      toneInstructions[contextPlan.emotionalTone],
       stageInstruction,
       continuityAnchor,
       factsInstruction,
       `DAREENKA CODKA: ${flavor}`,
-      'HUBINTA U DAMBAYSA: Naxwaha iyo magac-u-yaalku ma saxan yihiin? Su’aasha dhabta ah ma ka jawaabtay? Qof Soomaali ah ma sidan buu si caadi ah u hadli lahaa? Ka fogow hadal xad-dhaaf ah (PG-13), sir-bixin, ama xasuus qof kale.',
+      'HUBINTA U DAMBAYSA: Naxwaha iyo magac-u-yaalku ma saxan yihiin? Su’aasha dhabta ah ma ka jawaabtay? Ku-celcelin ma laga fogaaday? Qof Soomaali ah ma ku farxi lahaa jawaabtan? Ka fogow hadal xad-dhaaf ah (PG-13), sir-bixin, ama xasuus qof kale.',
     ]
       .filter(Boolean)
       .join('\n');

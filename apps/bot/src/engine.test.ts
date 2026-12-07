@@ -1199,5 +1199,46 @@ describe('CARDOSO BOTS Phase 3 & Phase 4 Modular Central Bot Engine + 7 Core Bot
       },
     });
     expect(disabledReply).toBe('');
+
+    // Re-enable Batuulo, test "hee batuulo" trigger, /ai feedback, and /ai quality metrics + RBAC
+    const reEnableBatuulo = createFakeInteraction({
+      commandName: 'ai',
+      subcommand: 'batuulo',
+      guildId,
+      booleans: { enabled: true },
+    });
+    await registry.dispatchCommand(reEnableBatuulo.interaction);
+    expect(reEnableBatuulo.replies[0]?.content).toContain('ENABLED');
+    expect(extractNaturalChatIntent({ content: 'hee batuulo' })?.mode).toBe('batuulo');
+
+    const feedbackCmd = createFakeInteraction({
+      commandName: 'ai',
+      subcommand: 'feedback',
+      guildId,
+      userId: 'u-faarax',
+      integers: { rating: 5 },
+      strings: { comment: 'Af-Soomaali qurux badan!' },
+    });
+    await registry.dispatchCommand(feedbackCmd.interaction);
+    expect(feedbackCmd.replies[0]?.content).toContain('5/5');
+
+    const qualityDenied = createFakeInteraction({
+      commandName: 'ai',
+      subcommand: 'quality',
+      guildId,
+      hasManageGuildPermission: false,
+    });
+    await registry.dispatchCommand(qualityDenied.interaction);
+    expect(qualityDenied.replies[0]?.content).toContain('Permission denied');
+
+    const qualityAdmin = createFakeInteraction({
+      commandName: 'ai',
+      subcommand: 'quality',
+      guildId,
+      hasManageGuildPermission: true,
+    });
+    await registry.dispatchCommand(qualityAdmin.interaction);
+    expect(qualityAdmin.replies[0]?.content).toContain('Batuulo Conversation Quality');
+    expect(qualityAdmin.replies[0]?.content).toContain('5/5');
   });
 });

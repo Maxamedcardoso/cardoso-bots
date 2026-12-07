@@ -64,6 +64,7 @@ Discord Text / Voice Input
 - Never silently switch to paid APIs.
 - API keys remain exclusively in environment variables.
 - Private report tickets (`Report Player`, `Report Leader`, `Report Admin`) are **strictly blocked** from ever being sent to AI providers.
+- **Batuulo Somali Dark Romantic Character Engine** (`packages/ai/src/batuulo.ts`, `somaliNlu.ts`, `batuuloMetrics.ts`) runs on top of the Central AI Engine with Somali/English/mixed NLU, a pre-generation Conversation Context Engine, 8-gate grammar & repetition auditing, strict `guildId:userId` isolated memory, and `/ai quality` + `/ai feedback` telemetry (see `docs/BATUULO_ENGINE.md`).
 
 ---
 
